@@ -1,5 +1,6 @@
 import { SYSTEM_PROMPT } from './personality.js';
 import { knowledgeBlock } from './knowledge.js';
+import { getUser, applyMood, moodText, addFacts, factsBlock } from './memory.js';
 
 // المزود: gemini (افتراضي، مجاني) أو claude
 const PROVIDER = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
@@ -39,7 +40,7 @@ export function resetHistory(channelId) {
   history.delete(channelId);
 }
 
-async function askGemini(system, msgs) {
+async function askGemini(system, msgs, json = false) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
     {
@@ -51,7 +52,7 @@ async function askGemini(system, msgs) {
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }],
         })),
-        generationConfig: { maxOutputTokens: 800 },
+        generationConfig: { maxOutputTokens: 1000, ...(json ? { responseMimeType: 'application/json' } : {}) },
       }),
     }
   );
@@ -82,24 +83,70 @@ async function askClaude(system, msgs) {
 }
 
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
-export async function generate(system, msgs) {
-  return PROVIDER === 'claude' ? askClaude(system, msgs) : askGemini(system, msgs);
+export async function generate(system, msgs, json = false) {
+  return PROVIDER === 'claude' ? askClaude(system, msgs) : askGemini(system, msgs, json);
 }
 
-export async function chat(channelId, userName, text) {
+const OUTPUT_FORMAT = `
+
+أجب دائماً بكائن JSON فقط وبدون أي نص خارجه، بهذا الشكل:
+{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "mood_change": 0, "facts": []}
+
+- mood_change: رقم صحيح من -3 إلى 3 يعبّر عن أثر معاملة هذا الشخص في رسالته الحالية على مزاجك تجاهه:
+  لطف أو مزح خفيف +1، احترام كبير أو موقف جميل +2، رسالة عادية 0، استفزاز أو سخرية مؤذية -1 إلى -2، إهانة واضحة -3، اعتذار صادق بعد خلاف +2 إلى +3.
+- facts: مصفوفة معلومات مهمة ودائمة ذُكرت صراحة في رسالته الحالية، كل عنصر {"about": "اسم الشخص أو الشيء", "fact": "المعلومة"}.
+  أمثلة: عمر شخص، اسمه، علاقته بأحد، بلده، شيء مهم يخصه. لا تحفظ الكلام العابر ولا السوالف العادية، ولا المعلومات الحساسة (أرقام هواتف، عناوين، كلمات سر، بيانات مالية أو هوية). إن لم يوجد شيء فاتركها [].
+  استخدم الاسم المعروف في السيرفر في about.
+- لا تضع في reply أي ذكر للـ JSON أو للمزاج أو للذاكرة.`;
+
+function parseOutput(raw) {
+  const tryParse = (t) => {
+    try {
+      return JSON.parse(t);
+    } catch {
+      return null;
+    }
+  };
+  let obj = tryParse(raw.trim());
+  if (!obj) {
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) obj = tryParse(m[0]);
+  }
+  if (!obj || typeof obj !== 'object') return { reply: raw.trim(), mood: 0, facts: [] };
+  const reply = typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : null;
+  return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts };
+}
+
+// user = { id, username, name, role: 'dad' | 'mom' | 'user' }
+// يرجع null إذا قرر كوكي ألا يرد
+export async function chat(channelId, user, text) {
+  const profile = getUser(user);
   const msgs = history.get(channelId) ?? [];
-  msgs.push({ role: 'user', text: `${userName}: ${text}` });
+  msgs.push({ role: 'user', text: `${user.name}: ${text}` });
   while (msgs.length > MAX_HISTORY) msgs.shift();
   while (msgs.length && msgs[0].role !== 'user') msgs.shift(); // لازم تبدأ برسالة مستخدم
 
-  let reply;
+  const who =
+    user.role === 'dad' || user.role === 'mom'
+      ? `الشخص الذي يكلمك الآن هو ${user.name}. لا تزعل منه أبداً ورد عليه دائماً بحب.`
+      : `الشخص الذي يكلمك الآن: ${user.name}. مزاجك تجاهه: ${moodText(profile.affinity)}.`;
+  const system = SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + '\n\n' + who + OUTPUT_FORMAT;
+
+  let out;
   try {
-    reply = (await generate(SYSTEM_PROMPT + knowledgeBlock(), msgs)) || '...';
+    out = parseOutput((await generate(system, msgs, true)) || '');
   } catch (e) {
     msgs.pop(); // لا نحتفظ برسالة فشلت
     throw e;
   }
-  msgs.push({ role: 'assistant', text: reply });
+
+  applyMood(user.id, out.mood, user.role);
+  addFacts(out.facts, user.name);
+
+  // الأب والأم دائماً يُرد عليهما
+  if (!out.reply && (user.role === 'dad' || user.role === 'mom')) out.reply = '🤍';
+
+  msgs.push({ role: 'assistant', text: out.reply ?? '(سكتّ ولم أرد)' });
   history.set(channelId, msgs);
-  return reply.slice(0, 1900);
+  return out.reply ? out.reply.slice(0, 1900) : null;
 }

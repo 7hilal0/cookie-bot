@@ -6,7 +6,12 @@ import { addKnowledge, allKnowledge } from './knowledge.js';
 
 // مستخدمون مميزون (حسب اسم الحساب في ديسكورد)
 const DAD_USERNAMES = new Set(['0deko9']);
-const displayName = (u) => (DAD_USERNAMES.has(u.username) ? 'بابا هلال' : u.displayName);
+const MOM_USERNAMES = new Set(['nino_aroi3a']);
+const identify = (u) => {
+  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : 'user';
+  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : u.displayName;
+  return { id: u.id, username: u.username, name, role };
+};
 
 const isDad = (u) => DAD_USERNAMES.has(u.username);
 
@@ -80,8 +85,8 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.commandName === 'chat') {
       if (rateLimited(i.user.id)) return i.reply({ content: 'على رسلك! انتظر دقيقة ⏳', ephemeral: true });
       await i.deferReply();
-      const reply = await chat(i.channelId, displayName(i.user), i.options.getString('message'));
-      return i.editReply(reply);
+      const reply = await chat(i.channelId, identify(i.user), i.options.getString('message'));
+      return i.editReply(reply ?? '😒');
     }
   } catch (err) {
     console.error(err);
@@ -129,7 +134,9 @@ client.on(Events.MessageCreate, async (m) => {
   if (rateLimited(m.author.id)) return m.reply('على رسلك! انتظر دقيقة ⏳');
   try {
     await m.channel.sendTyping();
-    m.reply(await chat(m.channelId, displayName(m.author), text));
+    const reply = await chat(m.channelId, identify(m.author), text);
+    if (reply) m.reply(reply);
+    else m.react('😒').catch(() => {}); // زعلان ولا يرد
   } catch (err) {
     console.error(err);
     m.reply(friendlyError(err));
