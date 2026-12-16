@@ -3,6 +3,10 @@ import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
 import { chat, resetHistory, rateLimited, friendlyError } from './ai.js';
 
+// مستخدمون مميزون (حسب اسم الحساب في ديسكورد)
+const DAD_USERNAMES = new Set(['0deko9']);
+const displayName = (u) => (DAD_USERNAMES.has(u.username) ? 'بابا هلال' : u.displayName);
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -37,7 +41,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.commandName === 'chat') {
       if (rateLimited(i.user.id)) return i.reply({ content: 'على رسلك! انتظر دقيقة ⏳', ephemeral: true });
       await i.deferReply();
-      const reply = await chat(i.channelId, i.user.displayName, i.options.getString('message'));
+      const reply = await chat(i.channelId, displayName(i.user), i.options.getString('message'));
       return i.editReply(reply);
     }
   } catch (err) {
@@ -59,7 +63,7 @@ client.on(Events.MessageCreate, async (m) => {
   if (rateLimited(m.author.id)) return m.reply('على رسلك! انتظر دقيقة ⏳');
   try {
     await m.channel.sendTyping();
-    m.reply(await chat(m.channelId, m.author.displayName, text));
+    m.reply(await chat(m.channelId, displayName(m.author), text));
   } catch (err) {
     console.error(err);
     m.reply(friendlyError(err));
