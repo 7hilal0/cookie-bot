@@ -4,7 +4,7 @@ import { SYSTEM_PROMPT } from './personality.js';
 const PROVIDER = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
 const MAX_HISTORY = 20;
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const CLAUDE_MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
 // حد زمني: 5 رسائل لكل مستخدم كل دقيقة
