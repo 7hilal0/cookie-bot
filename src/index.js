@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Events } from 'discord.js';
+import { commands } from './commands.js';
 import { chat, resetHistory, rateLimited, friendlyError } from './ai.js';
 
 const client = new Client({
@@ -10,7 +11,16 @@ const client = new Client({
   ],
 });
 
-client.once(Events.ClientReady, (c) => console.log(`البوت شغال: ${c.user.tag} 🚀`));
+client.once(Events.ClientReady, async (c) => {
+  console.log(`البوت شغال: ${c.user.tag} 🚀`);
+  try {
+    // تسجيل أوامر / تلقائياً عند كل تشغيل
+    await c.application.commands.set(commands);
+    console.log(`تم تسجيل ${commands.length} أوامر ✅`);
+  } catch (err) {
+    console.error('فشل تسجيل الأوامر:', err);
+  }
+});
 
 client.on(Events.InteractionCreate, async (i) => {
   if (!i.isChatInputCommand()) return;
