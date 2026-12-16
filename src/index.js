@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
-import { handleWhisperInteraction } from './whisper.js';
+import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
 
@@ -127,6 +127,9 @@ client.on(Events.MessageCreate, async (m) => {
       }
     }
   }
+
+  // كتابة كلمة "همس" وحدها تفتح واجهة الهمس
+  if (m.guild && m.content.trim() === 'همس') return sendWhisperInterface(m).catch((e) => console.error(e));
 
   const isDM = !m.guild;
   // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.

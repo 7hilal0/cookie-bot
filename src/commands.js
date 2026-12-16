@@ -15,12 +15,8 @@ export const commands = [
     .setDescription('كوكي يسألك أسئلة عن نفسه ويتعلم من إجاباتك (لبابا فقط)'),
   new SlashCommandBuilder()
     .setName('همس')
-    .setDescription('أرسل رسالة خاصة لشخص عن طريق البوت (اسمك يظهر له)')
-    .setDMPermission(false)
-    .addUserOption((o) => o.setName('الشخص').setDescription('من تريد أن تهمس له').setRequired(true))
-    .addStringOption((o) =>
-      o.setName('الرسالة').setDescription('نص الهمسة').setRequired(true).setMaxLength(1000)
-    ),
+    .setDescription('افتح واجهة الهمس: رسالة مقفلة لا يفتحها إلا الشخص الذي تختاره')
+    .setDMPermission(false),
   new SlashCommandBuilder()
     .setName('همسات')
     .setDescription('تشغيل أو إيقاف استقبال الهمسات')
