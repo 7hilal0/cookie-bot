@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
+import { handleWhisperInteraction } from './whisper.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
 
@@ -64,6 +65,7 @@ client.once(Events.ClientReady, async (c) => {
 });
 
 client.on(Events.InteractionCreate, async (i) => {
+  if (await handleWhisperInteraction(i)) return;
   if (!i.isChatInputCommand()) return;
   try {
     if (i.commandName === 'ping') {
