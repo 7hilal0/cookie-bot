@@ -5,7 +5,6 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
-import { rateLimited } from './ai.js';
 
 /*
   الهمس: واجهة بأزرار (اختيار الشخص + كتابة الرسالة + إرسال).
@@ -13,26 +12,25 @@ import { rateLimited } from './ai.js';
 */
 const DIR = process.env.DATA_DIR || './data';
 const FILE = path.join(DIR, 'whisper.json');
-const KEEP_MS = 7 * 24 * 3600_000; // تُحذف الهمسات بعد 7 أيام
-const SESSION_MS = 15 * 60_000;
+const SESSION_MS = 24 * 3600_000; // الواجهة تبقى مفتوحة يوماً (الهمسات نفسها دائمة)
 
 let db = { optout: [], blocked: {}, whispers: {} };
 try {
   db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 } catch {}
 function save() {
-  const now = Date.now();
-  for (const [k, w] of Object.entries(db.whispers)) if (now - w.at > KEEP_MS) delete db.whispers[k];
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(db));
   fs.renameSync(FILE + '.tmp', FILE);
 }
 
-export const DM_NOTE =
-  'الهمس يعمل داخل قنوات السيرفر فقط 💌 (لأني أحتاج أعرف أعضاء السيرفر وأنشر الهمسة المقفلة هناك). اكتب /همس أو كلمة همس في أي قناة بالسيرفر.';
 const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
 const canWhisper = (from, to) => !db.optout.includes(to) && !(db.blocked[to] ?? []).includes(from);
-const limited = (id) => rateLimited(`wh:${id}`, 3, 10 * 60_000); // 3 همسات كل 10 دقائق
+// 3 همسات كل 10 دقائق (تُحسب فقط عند نجاح الإرسال)
+const sent = new Map();
+const recent = (id) => (sent.get(id) ?? []).filter((t) => Date.now() - t < 10 * 60_000);
+const limited = (id) => recent(id).length >= 3;
+const markSent = (id) => sent.set(id, [...recent(id), Date.now()]);
 
 // ---------- جلسات الواجهة (في الذاكرة) ----------
 const sessions = new Map();
@@ -50,8 +48,8 @@ function ui(sid, s) {
     .setColor(0x5865f2)
     .setTitle('💌 واجهة الهمس')
     .setDescription(
-      'اختر الشخص، اكتب رسالتك، ثم اضغط **إرسال**.\n' +
-        'تظهر الهمسة في القناة كرسالة **مقفلة 🔒** ولا يقدر يفتحها إلا هو.\n' +
+      'اختر الشخص من القائمة (أو بحث باليوزر 🔎)، اكتب رسالتك، ثم اضغط **إرسال**.\n' +
+        'تصل الهمسة كرسالة **مقفلة 🔒** ولا يقدر يفتحها إلا هو.\n' +
         'ملاحظة: اسمك يظهر له دائماً.'
     )
     .addFields(
@@ -66,6 +64,7 @@ function ui(sid, s) {
         new UserSelectMenuBuilder().setCustomId(`wh_ui:pick:${sid}`).setPlaceholder('👤 اختر الشخص').setMinValues(1).setMaxValues(1)
       ),
       new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`wh_ui:user:${sid}`).setLabel('باليوزر').setEmoji('🔎').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(`wh_ui:write:${sid}`).setLabel('اكتب الرسالة').setEmoji('✍️').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(`wh_ui:send:${sid}`).setLabel('إرسال').setEmoji('📨').setStyle(ButtonStyle.Success).setDisabled(!ready),
         new ButtonBuilder().setCustomId(`wh_ui:cancel:${sid}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
@@ -82,11 +81,10 @@ export async function sendWhisperInterface(m) {
 }
 
 // ---------- نشر الهمسة المقفلة ----------
-async function postWhisper(channel, from, toId, text) {
+// dest: قناة (في السيرفر) أو مستخدم (في الخاص) — كلاهما فيه send()
+async function postWhisper(dest, from, toId, text) {
   const wid = crypto.randomBytes(6).toString('hex');
-  db.whispers[wid] = { from: from.id, fromName: from.name, to: toId, text, at: Date.now() };
-  save();
-  return channel.send({
+  const msg = await dest.send({
     content: `💌 همسة من **${from.name}** إلى <@${toId}>\n🔒 مقفلة، ولا يفتحها إلا هو`,
     components: [
       new ActionRowBuilder().addComponents(
@@ -95,6 +93,75 @@ async function postWhisper(channel, from, toId, text) {
     ],
     allowedMentions: { users: [toId] },
   });
+  db.whispers[wid] = { from: from.id, fromName: from.name, to: toId, text, at: Date.now() };
+  save();
+  markSent(from.id);
+  return msg;
+}
+
+// أين تُنشر الهمسة: في قناة السيرفر، أو في خاص المستلم إذا كنا في الخاص
+async function destFor(i, toId) {
+  return i.guildId ? await (i.channel ?? i.client.channels.fetch(i.channelId)) : await i.client.users.fetch(toId);
+}
+
+const sendFailText = (e) =>
+  e?.code === 50007
+    ? 'ما أقدر أرسل له، خاصه مغلق 😕'
+    : e?.code === 50013 || e?.code === 50001
+      ? 'ما عندي صلاحية إرسال في هذه القناة 😕'
+      : 'صار خطأ أثناء الإرسال 😅';
+
+// ---------- البحث باليوزر ----------
+// يقبل: يوزر، اسم، منشن، أو ID. يرجع { user } أو { error }
+async function resolveUser(client, raw, guild, askerId) {
+  let q = raw.trim().replace(/^@/, '');
+  const idm = q.match(/^<@!?(\d{17,20})>$/) || q.match(/^(\d{17,20})$/);
+  if (idm) {
+    try {
+      return { user: await client.users.fetch(idm[1]) };
+    } catch {
+      return { error: 'ما لقيت شخص بهذا المعرف' };
+    }
+  }
+  q = q.toLowerCase();
+  if (!q) return { error: 'اكتب اليوزر' };
+  const guilds = guild ? [guild] : [...client.guilds.cache.values()];
+  const loose = new Map();
+  let failed = 0;
+  let searched = 0;
+  for (const g of guilds) {
+    if (!guild) {
+      // من الخاص: نبحث فقط في السيرفرات التي أنت فيها أيضاً
+      try {
+        await g.members.fetch(askerId);
+      } catch {
+        continue;
+      }
+    }
+    searched++;
+    let found;
+    try {
+      found = await g.members.search({ query: q, limit: 10 });
+    } catch {
+      failed++;
+      continue;
+    }
+    for (const mem of found.values()) {
+      if (mem.user.username.toLowerCase() === q) return { user: mem.user }; // اليوزر فريد
+      loose.set(mem.user.id, mem.user);
+    }
+  }
+  if (searched && failed === searched)
+    return { error: 'ما قدرت أبحث. فعّل **Server Members Intent** للبوت، أو اختر من القائمة أو اكتب ID الشخص' };
+  if (loose.size === 1) return { user: [...loose.values()][0] };
+  if (loose.size > 1) return { error: 'يوجد أكثر من شخص بهذا الاسم، اكتب اليوزر كاملاً' };
+  return { error: 'ما لقيت أحداً بهذا الاسم' };
+}
+
+function applyTarget(s, ownerId, user) {
+  if (user.bot) s.warn = 'ما يمكن الهمس للبوتات 🤖';
+  else if (user.id === ownerId) s.warn = 'ما يمكنك الهمس لنفسك 😄';
+  else s.toId = user.id;
 }
 
 const replyRow = (fromId) =>
@@ -114,7 +181,6 @@ const textModal = (customId, title) =>
       )
     );
 
-const channelOf = (i) => i.channel ?? i.client.channels.fetch(i.channelId);
 const nameOf = (i) => i.member?.displayName ?? i.user.displayName;
 
 // يرجع true إذا تعامل مع التفاعل
@@ -122,9 +188,18 @@ export async function handleWhisperInteraction(i) {
   try {
     if (i.isChatInputCommand()) {
       if (i.commandName === 'همس') {
-        if (!i.guild) return void (await i.reply(eph(DM_NOTE)));
         const sid = newSession(i.user.id, false);
-        await i.reply({ ...ui(sid, sessions.get(sid)), flags: MessageFlags.Ephemeral });
+        const s = sessions.get(sid);
+        const query = i.options.getString('اليوزر');
+        if (query) {
+          await i.deferReply({ flags: MessageFlags.Ephemeral });
+          const r = await resolveUser(i.client, query, i.guild, i.user.id);
+          if (r.user) applyTarget(s, i.user.id, r.user);
+          else s.warn = r.error;
+          await i.editReply(ui(sid, s));
+        } else {
+          await i.reply({ ...ui(sid, s), flags: MessageFlags.Ephemeral });
+        }
         return true;
       }
       if (i.commandName === 'همسات') {
@@ -142,7 +217,7 @@ export async function handleWhisperInteraction(i) {
     if (!kind?.startsWith('wh_')) return false;
 
     // ===== الواجهة =====
-    if (kind === 'wh_ui' || kind === 'wh_uimodal') {
+    if (kind === 'wh_ui' || kind === 'wh_uimodal' || kind === 'wh_usermodal') {
       const sid = kind === 'wh_ui' ? b : a;
       const s = sessions.get(sid);
       if (!s) return void (await i.reply(eph('انتهت هذه الواجهة، اكتب /همس من جديد ⏳')));
@@ -150,16 +225,28 @@ export async function handleWhisperInteraction(i) {
       s.at = Date.now();
       s.warn = null;
 
+      if (kind === 'wh_usermodal') {
+        await i.deferUpdate();
+        const r = await resolveUser(i.client, i.fields.getTextInputValue('text'), i.guild, i.user.id);
+        if (r.user) applyTarget(s, i.user.id, r.user);
+        else s.warn = r.error;
+        return void (await i.editReply(ui(sid, s)));
+      }
       if (kind === 'wh_uimodal') {
         s.text = i.fields.getTextInputValue('text').trim();
         return void (await (i.isFromMessage() ? i.update(ui(sid, s)) : i.reply(eph('تم ✅'))));
       }
       if (a === 'pick') {
-        const user = i.users.first();
-        if (user.bot) s.warn = 'ما يمكن الهمس للبوتات 🤖';
-        else if (user.id === i.user.id) s.warn = 'ما يمكنك الهمس لنفسك 😄';
-        else s.toId = user.id;
+        applyTarget(s, i.user.id, i.users.first());
         return void (await i.update(ui(sid, s)));
+      }
+      if (a === 'user') {
+        const m = new ModalBuilder().setCustomId(`wh_usermodal:${sid}`).setTitle('بحث باليوزر').addComponents(
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('text').setLabel('اليوزر أو الاسم أو ID').setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(true)
+          )
+        );
+        return void (await i.showModal(m));
       }
       if (a === 'write') return void (await i.showModal(textModal(`wh_uimodal:${sid}`, 'اكتب همستك')));
       if (a === 'cancel') {
@@ -177,7 +264,13 @@ export async function handleWhisperInteraction(i) {
           s.warn = 'على رسلك! 3 همسات فقط كل 10 دقائق ⏳';
           return void (await i.update(ui(sid, s)));
         }
-        await postWhisper(await channelOf(i), { id: i.user.id, name: nameOf(i) }, s.toId, s.text);
+        try {
+          await postWhisper(await destFor(i, s.toId), { id: i.user.id, name: nameOf(i) }, s.toId, s.text);
+        } catch (e) {
+          console.error('whisper send failed:', e?.code ?? e);
+          s.warn = sendFailText(e);
+          return void (await i.update(ui(sid, s)));
+        }
         sessions.delete(sid);
         await i.update({ content: 'تم إرسال همستك ✅', embeds: [], components: [] });
         if (s.isPublic) setTimeout(() => i.message?.delete().catch(() => {}), 4000);
@@ -218,8 +311,13 @@ export async function handleWhisperInteraction(i) {
       const text = i.fields.getTextInputValue('text').trim();
       if (!canWhisper(i.user.id, a)) return void (await i.reply(eph('هذا الشخص لا يستقبل همسات منك.')));
       if (limited(i.user.id)) return void (await i.reply(eph('على رسلك! 3 همسات فقط كل 10 دقائق ⏳')));
-      await postWhisper(await channelOf(i), { id: i.user.id, name: nameOf(i) }, a, text);
-      await i.reply(eph('تم إرسال ردك ✅ (ظهر كهمسة مقفلة في القناة)'));
+      try {
+        await postWhisper(await destFor(i, a), { id: i.user.id, name: nameOf(i) }, a, text);
+      } catch (e) {
+        console.error('whisper reply failed:', e?.code ?? e);
+        return void (await i.reply(eph(sendFailText(e))));
+      }
+      await i.reply(eph(i.guildId ? 'تم إرسال ردك ✅ (ظهر كهمسة مقفلة في القناة)' : 'تم إرسال ردك ✅'));
       return true;
     }
   } catch (err) {

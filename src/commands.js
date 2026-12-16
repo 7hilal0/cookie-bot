@@ -15,7 +15,10 @@ export const commands = [
     .setDescription('كوكي يسألك أسئلة عن نفسه ويتعلم من إجاباتك (لبابا فقط)'),
   new SlashCommandBuilder()
     .setName('همس')
-    .setDescription('افتح واجهة الهمس: رسالة مقفلة لا يفتحها إلا الشخص الذي تختاره'),
+    .setDescription('افتح واجهة الهمس: رسالة مقفلة لا يفتحها إلا الشخص الذي تختاره')
+    .addStringOption((o) =>
+      o.setName('اليوزر').setDescription('اختياري: يوزر الشخص أو اسمه أو ID').setRequired(false)
+    ),
   new SlashCommandBuilder()
     .setName('همسات')
     .setDescription('تشغيل أو إيقاف استقبال الهمسات')
