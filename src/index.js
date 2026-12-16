@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { Client, GatewayIntentBits, Events } from 'discord.js';
+import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
 import { chat, resetHistory, rateLimited, friendlyError } from './ai.js';
 
@@ -7,8 +7,10 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.DirectMessages, // الرد في الخاص
     GatewayIntentBits.MessageContent, // فعّله من Developer Portal
   ],
+  partials: [Partials.Channel, Partials.Message], // مطلوب لاستقبال رسائل الخاص
 });
 
 client.once(Events.ClientReady, async (c) => {
@@ -48,9 +50,12 @@ client.on(Events.InteractionCreate, async (i) => {
 
 // الرد عند المنشن
 client.on(Events.MessageCreate, async (m) => {
-  if (m.author.bot || !m.mentions.has(client.user, { ignoreEveryone: true })) return;
+  if (m.author.bot) return;
+  const isDM = !m.guild;
+  // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.
+  if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) return;
   const text = m.content.replace(/<@!?\d+>/g, '').trim();
-  if (!text) return m.reply('هلا! وش تبي؟ 👋');
+  if (!text) return m.reply('هلا! 👋');
   if (rateLimited(m.author.id)) return m.reply('على رسلك! انتظر دقيقة ⏳');
   try {
     await m.channel.sendTyping();
