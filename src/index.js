@@ -1,11 +1,41 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
-import { chat, resetHistory, rateLimited, friendlyError } from './ai.js';
+import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
+import { addKnowledge, allKnowledge } from './knowledge.js';
 
 // مستخدمون مميزون (حسب اسم الحساب في ديسكورد)
 const DAD_USERNAMES = new Set(['0deko9']);
 const displayName = (u) => (DAD_USERNAMES.has(u.username) ? 'بابا هلال' : u.displayName);
+
+const isDad = (u) => DAD_USERNAMES.has(u.username);
+
+// ===== وضع التعلم: كوكي يسأل بابا عن نفسه حتى يقول "توقف" =====
+const learning = new Map(); // "channelId:userId" -> { question, lastAt }
+const LEARN_TTL = 30 * 60_000; // ينتهي بعد 30 دقيقة خمول
+const STOP_WORDS = ['توقف', 'وقف', 'stop'];
+const FALLBACK_QUESTIONS = [
+  'وش أكلتي المفضلة يا بابا؟ 🍪',
+  'وش أحب الهوايات لي؟',
+  'كيف أتعامل مع الناس بالسيرفر؟',
+  'قل لي شي عن نينو وعنك أعرفه عن نفسي.',
+  'وش اللي ما أحبه أنا؟',
+];
+
+async function nextQuestion() {
+  const known = allKnowledge().slice(-40).map((k) => `- ${k.q}`).join('\n') || '(لا شيء بعد)';
+  const system =
+    'أنت كوكي، بوت مرح، وأبوك هلال يعلّمك عن نفسك عن طريق أسئلة تسألها له. ' +
+    'اكتب سؤالاً واحداً فقط، قصيراً وعفوياً وبالفصحى المبسطة، عن نفسك أنت (شخصيتك، ذوقك، هواياتك، عائلتك، طريقتك مع الناس...)، ' +
+    'ولا تكرر ما سبق. لا تكتب أي شيء غير السؤال.\nالأسئلة السابقة:\n' + known;
+  try {
+    const q = (await generate(system, [{ role: 'user', text: 'اسأل سؤالك التالي' }])).trim();
+    if (q) return q.slice(0, 300);
+  } catch (err) {
+    console.error('تعذر توليد سؤال:', err);
+  }
+  return FALLBACK_QUESTIONS[Math.floor(Math.random() * FALLBACK_QUESTIONS.length)];
+}
 
 const client = new Client({
   intents: [
@@ -38,6 +68,15 @@ client.on(Events.InteractionCreate, async (i) => {
       resetHistory(i.channelId);
       return i.reply('تم مسح الذاكرة 🧹');
     }
+    if (i.commandName === 'تعلم') {
+      if (!isDad(i.user)) return i.reply({ content: 'هذا الأمر لبابا بس 😄', ephemeral: true });
+      await i.deferReply();
+      const question = await nextQuestion();
+      learning.set(`${i.channelId}:${i.user.id}`, { question, lastAt: Date.now() });
+      return i.editReply(
+        `تمام يا بابا، بسألك عن نفسي وأحفظ جواباتك 🍪\nإذا تبي توقف اكتب **توقف**.\n\n${question}`
+      );
+    }
     if (i.commandName === 'chat') {
       if (rateLimited(i.user.id)) return i.reply({ content: 'على رسلك! انتظر دقيقة ⏳', ephemeral: true });
       await i.deferReply();
@@ -55,6 +94,33 @@ client.on(Events.InteractionCreate, async (i) => {
 // الرد عند المنشن
 client.on(Events.MessageCreate, async (m) => {
   if (m.author.bot) return;
+
+  // وضع التعلم: رسائل بابا في القناة تُعتبر إجابات
+  const key = `${m.channelId}:${m.author.id}`;
+  const session = learning.get(key);
+  if (session && isDad(m.author)) {
+    if (Date.now() - session.lastAt > LEARN_TTL) {
+      learning.delete(key);
+    } else {
+      const answer = m.content.trim();
+      if (!answer) return;
+      if (STOP_WORDS.some((w) => answer.toLowerCase().startsWith(w))) {
+        learning.delete(key);
+        return m.reply(`تمام يا بابا، وقفت ✋ صرت أعرف عن نفسي ${allKnowledge().length} شي. شكراً! 🤍`);
+      }
+      try {
+        addKnowledge(session.question, answer);
+        await m.channel.sendTyping();
+        const question = await nextQuestion();
+        learning.set(key, { question, lastAt: Date.now() });
+        return m.reply(`حفظتها ✅\n\n${question}`);
+      } catch (err) {
+        console.error(err);
+        return m.reply('ما قدرت أحفظ الإجابة، جرب مرة ثانية 😅');
+      }
+    }
+  }
+
   const isDM = !m.guild;
   // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.
   if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) return;

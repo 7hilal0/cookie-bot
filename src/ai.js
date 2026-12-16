@@ -1,4 +1,5 @@
 import { SYSTEM_PROMPT } from './personality.js';
+import { knowledgeBlock } from './knowledge.js';
 
 // المزود: gemini (افتراضي، مجاني) أو claude
 const PROVIDER = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
@@ -38,14 +39,14 @@ export function resetHistory(channelId) {
   history.delete(channelId);
 }
 
-async function askGemini(msgs) {
+async function askGemini(system, msgs) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY ?? '' },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: system }] },
         contents: msgs.map((m) => ({
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }],
@@ -60,7 +61,7 @@ async function askGemini(msgs) {
   return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') || '';
 }
 
-async function askClaude(msgs) {
+async function askClaude(system, msgs) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -71,13 +72,18 @@ async function askClaude(msgs) {
     body: JSON.stringify({
       model: CLAUDE_MODEL,
       max_tokens: 800,
-      system: SYSTEM_PROMPT,
+      system,
       messages: msgs.map((m) => ({ role: m.role, content: m.text })),
     }),
   });
   const body = await res.text();
   if (!res.ok) throw httpError(res, body);
   return JSON.parse(body).content?.filter((b) => b.type === 'text').map((b) => b.text).join('\n') || '';
+}
+
+// طلب واحد للنموذج بتعليمات ورسائل مخصصة
+export async function generate(system, msgs) {
+  return PROVIDER === 'claude' ? askClaude(system, msgs) : askGemini(system, msgs);
 }
 
 export async function chat(channelId, userName, text) {
@@ -88,7 +94,7 @@ export async function chat(channelId, userName, text) {
 
   let reply;
   try {
-    reply = (PROVIDER === 'claude' ? await askClaude(msgs) : await askGemini(msgs)) || '...';
+    reply = (await generate(SYSTEM_PROMPT + knowledgeBlock(), msgs)) || '...';
   } catch (e) {
     msgs.pop(); // لا نحتفظ برسالة فشلت
     throw e;
