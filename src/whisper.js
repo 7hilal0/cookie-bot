@@ -28,6 +28,8 @@ function save() {
   fs.renameSync(FILE + '.tmp', FILE);
 }
 
+export const DM_NOTE =
+  'الهمس يعمل داخل قنوات السيرفر فقط 💌 (لأني أحتاج أعرف أعضاء السيرفر وأنشر الهمسة المقفلة هناك). اكتب /همس أو كلمة همس في أي قناة بالسيرفر.';
 const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
 const canWhisper = (from, to) => !db.optout.includes(to) && !(db.blocked[to] ?? []).includes(from);
 const limited = (id) => rateLimited(`wh:${id}`, 3, 10 * 60_000); // 3 همسات كل 10 دقائق
@@ -120,6 +122,7 @@ export async function handleWhisperInteraction(i) {
   try {
     if (i.isChatInputCommand()) {
       if (i.commandName === 'همس') {
+        if (!i.guild) return void (await i.reply(eph(DM_NOTE)));
         const sid = newSession(i.user.id, false);
         await i.reply({ ...ui(sid, sessions.get(sid)), flags: MessageFlags.Ephemeral });
         return true;
