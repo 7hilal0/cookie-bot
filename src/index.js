@@ -8,6 +8,7 @@ import { gifEnabled, searchGif } from './gif.js';
 import { handleEconomyInteraction } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
+import { handleMemberAdd, handleWelcomeInteraction } from './welcome.js';
 import { handleModeration } from './moderation.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
@@ -63,6 +64,8 @@ const client = new Client({
     GatewayIntentBits.GuildVoiceStates, // الروم الصوتي
     GatewayIntentBits.DirectMessages, // الرد في الخاص
     GatewayIntentBits.MessageContent, // فعّله من Developer Portal
+    // ترحيب الأعضاء الجدد: يحتاج SERVER MEMBERS INTENT مفعّل في Developer Portal ثم WELCOME_ENABLED=1
+    ...(process.env.WELCOME_ENABLED === '1' ? [GatewayIntentBits.GuildMembers] : []),
   ],
   partials: [Partials.Channel, Partials.Message], // مطلوب لاستقبال رسائل الخاص
 });
@@ -83,6 +86,7 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.InteractionCreate, async (i) => {
   if (await handleHelp(i)) return;
+  if (await handleWelcomeInteraction(i)) return;
   if (await handleModeration(i)) return;
   if (await handleEconomyInteraction(i)) return;
   if (await handleGamesInteraction(i)) return;
@@ -121,6 +125,8 @@ client.on(Events.InteractionCreate, async (i) => {
     else await i.reply({ content: msg, ephemeral: true });
   }
 });
+
+client.on(Events.GuildMemberAdd, handleMemberAdd);
 
 // الرد عند المنشن
 client.on(Events.MessageCreate, async (m) => {
