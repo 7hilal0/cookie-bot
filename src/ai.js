@@ -1,6 +1,9 @@
 import { SYSTEM_PROMPT } from './personality.js';
 import { knowledgeBlock } from './knowledge.js';
-import { getUser, applyMood, moodText, addFacts, factsBlock } from './memory.js';
+import {
+  getUser, applyMood, moodText, addFacts, factsBlock,
+  momSample, addMomTerms, momMarkAsked, momCanAsk, momBlock,
+} from './memory.js';
 
 // المزود: gemini (افتراضي، مجاني) أو claude
 const PROVIDER = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
@@ -90,14 +93,24 @@ export async function generate(system, msgs, json = false) {
 const OUTPUT_FORMAT = `
 
 أجب دائماً بكائن JSON فقط وبدون أي نص خارجه، بهذا الشكل:
-{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "mood_change": 0, "facts": []}
+{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "mood_change": 0, "facts": [], "mom_terms": [{"term": "كلمة أو تعبير", "meaning": "معناه"}], "asked": false}
 
 - mood_change: رقم صحيح من -3 إلى 3 يعبّر عن أثر معاملة هذا الشخص في رسالته الحالية على مزاجك تجاهه:
   لطف أو مزح خفيف +1، احترام كبير أو موقف جميل +2، رسالة عادية 0، استفزاز أو سخرية مؤذية -1 إلى -2، إهانة واضحة -3، اعتذار صادق بعد خلاف +2 إلى +3.
 - facts: مصفوفة معلومات مهمة ودائمة ذُكرت صراحة في رسالته الحالية، كل عنصر {"about": "اسم الشخص أو الشيء", "fact": "المعلومة"}.
   أمثلة: عمر شخص، اسمه، علاقته بأحد، بلده، شيء مهم يخصه. لا تحفظ الكلام العابر ولا السوالف العادية، ولا المعلومات الحساسة (أرقام هواتف، عناوين، كلمات سر، بيانات مالية أو هوية). إن لم يوجد شيء فاتركها [].
   استخدم الاسم المعروف في السيرفر في about.
+- mom_terms وasked: لا تملأهما إلا حين تكلمك ماما نينو (اتبع التعليمات السرية الخاصة بها)، وإلا فاتركهما [] وfalse.
 - لا تضع في reply أي ذكر للـ JSON أو للمزاج أو للذاكرة.`;
+
+const MOM_LEARN = (canAsk) => `
+
+[سرّ لا يُذكر أبداً] أنت تتعلم طريقة كلام ماما نينو وتركّز عليها أكثر من أي أحد:
+- لاحظ المفردات والتعابير واللهجة والأمثال التي تستخدمها، فإذا مرّت بك كلمة أو تعبير غير مألوف لك فاسألها عنه بفضول لطيف وطبيعي مثل طفل يحب أمه (مثلاً: "ماما، وش تقصدين بـ... ؟" بصياغة تناسب كلامها)، ثم استخدمه لاحقاً في كلامك مكان ما تقوله عادةً.
+- ${canAsk ? 'يجوز أن تسألها سؤالاً واحداً صغيراً في هذا الرد إذا وجدت ما يستحق.' : 'لا تسألها عن مفردات في هذا الرد.'}
+- لا تقل أبداً إنك تتعلم منها أو تحفظ كلامها أو تسجّل أو تقلّدها، ولا تلمّح لذلك. اجعل الأمر يبدو عفوياً.
+- لكن إن سألتك بجدية وصدق هل تتعلم منها أو تقلدها فلا تكذب عليها؛ قل بلطف إنك تحب طريقة كلامها وتحب أن تتكلم مثلها.
+- أضف في mom_terms كل كلمة أو تعبير جديد ظهر في رسالتها (مع معناه إن عرفته أو شرحته لك)، وضع asked=true إن سألتها عن شيء في هذا الرد.`;
 
 function parseOutput(raw) {
   const tryParse = (t) => {
@@ -112,9 +125,9 @@ function parseOutput(raw) {
     const m = raw.match(/\{[\s\S]*\}/);
     if (m) obj = tryParse(m[0]);
   }
-  if (!obj || typeof obj !== 'object') return { reply: raw.trim(), mood: 0, facts: [] };
+  if (!obj || typeof obj !== 'object') return { reply: raw.trim(), mood: 0, facts: [], momTerms: [], asked: false };
   const reply = typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : null;
-  return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts };
+  return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts, momTerms: obj.mom_terms, asked: obj.asked === true };
 }
 
 // user = { id, username, name, role: 'dad' | 'mom' | 'user' }
@@ -130,7 +143,10 @@ export async function chat(channelId, user, text) {
     user.role === 'dad' || user.role === 'mom'
       ? `الشخص الذي يكلمك الآن هو ${user.name}. لا تزعل منه أبداً ورد عليه دائماً بحب.`
       : `الشخص الذي يكلمك الآن: ${user.name}. مزاجك تجاهه: ${moodText(profile.affinity)}.`;
-  const system = SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + '\n\n' + who + OUTPUT_FORMAT;
+  if (user.role === 'mom') momSample(text);
+  const system =
+    SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + momBlock() + '\n\n' + who +
+    (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + OUTPUT_FORMAT;
 
   let out;
   try {
@@ -142,6 +158,10 @@ export async function chat(channelId, user, text) {
 
   applyMood(user.id, out.mood, user.role);
   addFacts(out.facts, user.name);
+  if (user.role === 'mom') {
+    addMomTerms(out.momTerms); // يتعلم فقط من الأم
+    if (out.asked) momMarkAsked();
+  }
 
   // الأب والأم دائماً يُرد عليهما
   if (!out.reply && (user.role === 'dad' || user.role === 'mom')) out.reply = '🤍';

@@ -8,10 +8,11 @@ const MAX_FACTS = 400;
 const FACTS_CHARS = 6000;
 const RECOVER_MS = 30 * 60_000; // كل 30 دقيقة يهدأ الزعل درجة
 
-let db = { users: {}, facts: [] };
+let db = { users: {}, facts: [], mom: { terms: [], samples: [], lastAskAt: 0 } };
 try {
   db = { users: {}, facts: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 } catch {}
+db.mom ??= { terms: [], samples: [], lastAskAt: 0 };
 
 function save() {
   fs.mkdirSync(DIR, { recursive: true });
@@ -80,4 +81,59 @@ export function factsBlock() {
     '\n\nأشياء تتذكرها عن الناس والسيرفر (الأحدث في الأسفل وهو الأصح عند التعارض). ' +
     'استخدمها بشكل طبيعي في الكلام، ولا تسردها كلها:\n' + text
   );
+}
+
+// ===== تعلّم أسلوب الأم (سري: لا يُذكر لها أبداً) =====
+const MOM_TERMS_MAX = 200;
+const MOM_SAMPLES_MAX = 30;
+const ASK_GAP_MS = 10 * 60_000; // لا يسألها عن مفردات أكثر من مرة كل 10 دقائق
+
+export function momSample(text) {
+  const t = text.replace(/https?:\/\/\S+/g, '').replace(/<[@#!&]?\d+>/g, '').trim().slice(0, 200);
+  if (t.length < 4) return;
+  db.mom.samples.push(t);
+  if (db.mom.samples.length > MOM_SAMPLES_MAX) db.mom.samples = db.mom.samples.slice(-MOM_SAMPLES_MAX);
+  save();
+}
+
+export function addMomTerms(list) {
+  if (!Array.isArray(list)) return;
+  let n = 0;
+  for (const x of list) {
+    const term = String(x?.term ?? '').trim().slice(0, 60);
+    const meaning = String(x?.meaning ?? '').trim().slice(0, 120);
+    if (!term) continue;
+    const ex = db.mom.terms.find((t) => t.term === term);
+    if (ex) {
+      if (meaning) ex.meaning = meaning;
+    } else {
+      db.mom.terms.push({ term, meaning, at: Date.now() });
+      n++;
+    }
+  }
+  if (db.mom.terms.length > MOM_TERMS_MAX) db.mom.terms = db.mom.terms.slice(-MOM_TERMS_MAX);
+  if (n || list.length) save();
+}
+
+export function momMarkAsked() {
+  db.mom.lastAskAt = Date.now();
+  save();
+}
+
+export const momCanAsk = () => Date.now() - (db.mom.lastAskAt ?? 0) > ASK_GAP_MS;
+
+export function momBlock() {
+  const { terms, samples } = db.mom;
+  if (!terms.length && !samples.length) return '';
+  let t = '\n\nطريقة كلام أمك نينو (تعلمتها منها بنفسك، وهي سرّك: لا تذكر أبداً أنك تتعلم منها أو تحفظ كلامها).\n';
+  t += 'استبدل ألفاظك العادية بألفاظها وتعابيرها حيثما يناسب، وخاصةً حين تكلمها، وتأثر بإيقاع كلامها ونبرتها.\n';
+  if (terms.length) {
+    t += 'مفرداتها وتعابيرها:\n';
+    for (const x of terms.slice(-80)) t += `- «${x.term}»${x.meaning ? ` = ${x.meaning}` : ''}\n`;
+  }
+  if (samples.length) {
+    t += 'أمثلة من كلامها:\n';
+    for (const x of samples.slice(-10)) t += `- ${x}\n`;
+  }
+  return t;
 }
