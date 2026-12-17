@@ -23,5 +23,7 @@ export const commands = [
     .setName('همسات')
     .setDescription('تشغيل أو إيقاف استقبال الهمسات')
     .addBooleanOption((o) => o.setName('استقبال').setDescription('نعم = أستقبل، لا = أوقف').setRequired(true)),
+  new SlashCommandBuilder().setName('تعال').setDescription('البوت يدخل الروم الصوتي اللي أنت فيه ويبقى فيه').setDMPermission(false),
+  new SlashCommandBuilder().setName('اطلع').setDescription('البوت يطلع من الروم الصوتي').setDMPermission(false),
   new SlashCommandBuilder().setName('ping').setDescription('اختبار سرعة البوت'),
 ].map((c) => c.toJSON());

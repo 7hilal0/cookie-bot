@@ -140,7 +140,7 @@ export async function chat(channelId, user, text) {
   while (msgs.length && msgs[0].role !== 'user') msgs.shift(); // لازم تبدأ برسالة مستخدم
 
   const who =
-    user.role === 'dad' || user.role === 'mom'
+    user.role === 'dad' || user.role === 'mom' || user.role === 'aunt'
       ? `الشخص الذي يكلمك الآن هو ${user.name}. لا تزعل منه أبداً ورد عليه دائماً بحب.`
       : `الشخص الذي يكلمك الآن: ${user.name}. مزاجك تجاهه: ${moodText(profile.affinity)}.`;
   if (user.role === 'mom') momSample(text);
@@ -163,8 +163,8 @@ export async function chat(channelId, user, text) {
     if (out.asked) momMarkAsked();
   }
 
-  // الأب والأم دائماً يُرد عليهما
-  if (!out.reply && (user.role === 'dad' || user.role === 'mom')) out.reply = '🤍';
+  // الأب والأم والعمة دائماً يُرد عليهم
+  if (!out.reply && user.role !== 'user') out.reply = '🤍';
 
   msgs.push({ role: 'assistant', text: out.reply ?? '(سكتّ ولم أرد)' });
   history.set(channelId, msgs);

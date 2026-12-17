@@ -2,15 +2,18 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
 import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
+import { handleVoiceCommand, restoreVoice } from './voice.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
 
 // مستخدمون مميزون (حسب اسم الحساب في ديسكورد)
 const DAD_USERNAMES = new Set(['0deko9']);
 const MOM_USERNAMES = new Set(['nino_aroi3a']);
+// عمته رورو: أسماء حسابها تُوضع في متغير AUNT_USERNAMES (مفصولة بفاصلة)
+const AUNT_USERNAMES = new Set((process.env.AUNT_USERNAMES ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 const identify = (u) => {
-  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : 'user';
-  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : u.displayName;
+  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : AUNT_USERNAMES.has(u.username) ? 'aunt' : 'user';
+  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : role === 'aunt' ? 'عمتي رورو' : u.displayName;
   return { id: u.id, username: u.username, name, role };
 };
 
@@ -47,6 +50,7 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildVoiceStates, // الروم الصوتي
     GatewayIntentBits.DirectMessages, // الرد في الخاص
     GatewayIntentBits.MessageContent, // فعّله من Developer Portal
   ],
@@ -59,6 +63,7 @@ client.once(Events.ClientReady, async (c) => {
     // تسجيل أوامر / تلقائياً عند كل تشغيل
     await c.application.commands.set(commands);
     console.log(`تم تسجيل ${commands.length} أوامر ✅`);
+    await restoreVoice(c);
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);
   }
@@ -68,6 +73,7 @@ client.on(Events.InteractionCreate, async (i) => {
   if (await handleWhisperInteraction(i)) return;
   if (!i.isChatInputCommand()) return;
   try {
+    if (await handleVoiceCommand(i)) return;
     if (i.commandName === 'ping') {
       return i.reply(`🏓 ${Math.round(client.ws.ping)}ms`);
     }
