@@ -1,4 +1,5 @@
 import { SYSTEM_PROMPT } from './personality.js';
+import { gifEnabled, searchGif } from './gif.js';
 import { knowledgeBlock } from './knowledge.js';
 import {
   getUser, applyMood, moodText, addFacts, factsBlock,
@@ -104,7 +105,7 @@ export async function generate(system, msgs, json = false) {
 const OUTPUT_FORMAT = `
 
 أجب دائماً بكائن JSON فقط وبدون أي نص خارجه، بهذا الشكل:
-{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "mood_change": 0, "facts": [], "mom_terms": [{"term": "كلمة أو تعبير", "meaning": "معناه"}], "asked": false}
+{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "mood_change": 0, "facts": [], "mom_terms": [{"term": "كلمة أو تعبير", "meaning": "معناه"}], "asked": false, "gif": null}
 
 - mood_change: رقم صحيح من -3 إلى 3 يعبّر عن أثر معاملة هذا الشخص في رسالته الحالية على مزاجك تجاهه:
   لطف أو مزح خفيف +1، احترام كبير أو موقف جميل +2، رسالة عادية 0، استفزاز أو سخرية مؤذية -1 إلى -2، إهانة واضحة -3، اعتذار صادق بعد خلاف +2 إلى +3.
@@ -113,6 +114,10 @@ const OUTPUT_FORMAT = `
   استخدم الاسم المعروف في السيرفر في about.
 - mom_terms وasked: لا تملأهما إلا حين تكلمك ماما نينو (اتبع التعليمات السرية الخاصة بها)، وإلا فاتركهما [] وfalse.
 - لا تضع في reply أي ذكر للـ JSON أو للمزاج أو للذاكرة.`;
+
+const GIF_RULE = `
+- gif: يمكنك إرفاق صورة متحركة مع ردك مثل أي شخص في الشات: اكتب كلمات بحث قصيرة بالإنجليزية تصف الـ GIF (مثل "happy dance" أو "facepalm" أو "cat laughing")، أو null.
+  استخدمها باعتدال حين تضيف للموقف (ضحك، فرح، صدمة، زعل، ترحيب)، وليس في كل رد، ودائماً إذا طلب منك أحد GIF. يجوز أن يكون reply قصيراً جداً مع GIF.`;
 
 const MOM_LEARN = (canAsk) => `
 
@@ -138,7 +143,7 @@ function parseOutput(raw) {
   }
   if (!obj || typeof obj !== 'object') return { reply: raw.trim(), mood: 0, facts: [], momTerms: [], asked: false };
   const reply = typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : null;
-  return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts, momTerms: obj.mom_terms, asked: obj.asked === true };
+  return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts, momTerms: obj.mom_terms, asked: obj.asked === true, gif: typeof obj.gif === 'string' && obj.gif.trim() ? obj.gif.trim() : null };
 }
 
 // user = { id, username, name, role: 'dad' | 'mom' | 'user' }
@@ -157,7 +162,7 @@ export async function chat(channelId, user, text) {
   if (user.role === 'mom') momSample(text);
   const system =
     SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + momBlock() + '\n\n' + who +
-    (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + OUTPUT_FORMAT;
+    (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + OUTPUT_FORMAT + (gifEnabled() ? GIF_RULE : '');
 
   let out;
   try {
@@ -179,5 +184,6 @@ export async function chat(channelId, user, text) {
 
   msgs.push({ role: 'assistant', text: out.reply ?? '(سكتّ ولم أرد)' });
   history.set(channelId, msgs);
-  return out.reply ? out.reply.slice(0, 1900) : null;
+  if (!out.reply) return null;
+  return { text: out.reply.slice(0, 1900), gif: gifEnabled() ? await searchGif(out.gif) : null };
 }

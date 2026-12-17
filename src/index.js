@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
+import { Client, GatewayIntentBits, Events, Partials, EmbedBuilder } from 'discord.js';
 import { commands } from './commands.js';
 import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { handleVoiceCommand, restoreVoice } from './voice.js';
@@ -105,7 +105,7 @@ client.on(Events.InteractionCreate, async (i) => {
       if (rateLimited(i.user.id)) return i.reply({ content: 'على رسلك! انتظر دقيقة ⏳', ephemeral: true });
       await i.deferReply();
       const reply = await chat(i.channelId, identify(i.user), i.options.getString('message'));
-      return i.editReply(reply ?? '😒');
+      return i.editReply(reply ? withGif(reply) : '😒');
     }
   } catch (err) {
     console.error(err);
@@ -157,12 +157,18 @@ client.on(Events.MessageCreate, async (m) => {
   try {
     await m.channel.sendTyping();
     const reply = await chat(m.channelId, identify(m.author), text);
-    if (reply) m.reply(reply);
+    if (reply) m.reply(withGif(reply));
     else m.react('😒').catch(() => {}); // زعلان ولا يرد
   } catch (err) {
     console.error(err);
     m.reply(friendlyError(err));
   }
 });
+
+// الرد مع GIF (إن وُجد) كصورة متحركة داخل إطار صغير
+function withGif({ text, gif }) {
+  if (!gif) return { content: text };
+  return { content: text, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)] };
+}
 
 client.login(process.env.DISCORD_TOKEN);
