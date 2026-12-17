@@ -139,23 +139,27 @@ async function resolveUser(client, raw, guild, askerId) {
       }
     }
     searched++;
-    let found;
+    // 1) أعضاء يعرفهم البوت أصلاً (كتبوا في السيرفر أو اختارهم أحد) — لا يحتاج صلاحية خاصة
+    const match = (m) =>
+      m.user.username.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q) || (m.user.globalName ?? '').toLowerCase().includes(q);
+    const found = new Map([...g.members.cache].filter(([, m]) => match(m)));
+    // 2) بحث ديسكورد (يحتاج Server Members Intent)
     try {
-      found = await g.members.search({ query: q, limit: 10 });
-    } catch {
+      for (const [id, m] of await g.members.search({ query: q, limit: 10 })) found.set(id, m);
+    } catch (e) {
       failed++;
-      continue;
+      console.error('[whisper] member search failed:', e?.code ?? '', e?.message ?? e);
     }
     for (const mem of found.values()) {
       if (mem.user.username.toLowerCase() === q) return { user: mem.user }; // اليوزر فريد
       loose.set(mem.user.id, mem.user);
     }
   }
-  if (searched && failed === searched)
+  if (!loose.size && searched && failed === searched)
     return { error: 'ما قدرت أبحث. فعّل **Server Members Intent** للبوت، أو اختر من القائمة أو اكتب ID الشخص' };
   if (loose.size === 1) return { user: [...loose.values()][0] };
   if (loose.size > 1) return { error: 'يوجد أكثر من شخص بهذا الاسم، اكتب اليوزر كاملاً' };
-  return { error: 'ما لقيت أحداً بهذا الاسم' };
+  return { error: 'ما لقيت أحداً بهذا الاسم. جرّب اليوزر كاملاً، أو اختره من القائمة، أو اكتب ID' };
 }
 
 function applyTarget(s, ownerId, user) {
