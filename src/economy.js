@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
-  PermissionFlagsBits, StringSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
+import { isBotAdmin, setAdminRole } from './perms.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -91,7 +91,7 @@ export async function awardWin(guild, userId, coins, channel) {
 
 // ===== مساعدات =====
 const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
-const isAdmin = (i) => i.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+const isAdmin = isBotAdmin;
 
 async function nameOf(guild, id) {
   const m = guild.members.cache.get(id) ?? (await guild.members.fetch(id).catch(() => null));
@@ -207,6 +207,12 @@ export async function handleEconomyInteraction(i) {
         save();
         await i.reply({ content: `تم ✅ رصيد <@${target.id}> الآن: ${fmt(u.coins)} | 🏆 ${u.wins}`, allowedMentions: { parse: [] } });
         return void (await announce(i.channel, await syncTop(i.guild)));
+      }
+
+      if (cmd === 'رتبة') {
+        const role = i.options.getRole('الرتبة');
+        setAdminRole(i.guild.id, role.id);
+        return void (await i.reply(eph(`تم ✅ رتبة الإدارة الآن: **${role.name}**`)));
       }
 
       if (cmd === 'اضافة_منتج') {

@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
+import { SlashCommandBuilder } from 'discord.js';
 
 export const commands = [
   new SlashCommandBuilder()
@@ -31,10 +31,13 @@ export const commands = [
   new SlashCommandBuilder().setName('راتب').setDescription('استلم راتبك اليومي من الكوكز 🍪').setDMPermission(false),
   new SlashCommandBuilder().setName('متجر').setDescription('متجر السيرفر: اشترِ رتباً ومنتجات بالكوكز').setDMPermission(false),
   new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب').setDMPermission(false),
-  // ===== أوامر الإدارة (تظهر لمن عنده Manage Server فقط) =====
+  // ===== أوامر الإدارة (لصاحب رتبة الإدارة العليا / الأدمن) =====
   new SlashCommandBuilder()
-    .setName('ادارة').setDescription('🛡️ أوامر الإدارة').setDMPermission(false)
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setName('ادارة').setDescription('🛡️ أوامر الإدارة (لرتبة الإدارة العليا)').setDMPermission(false)
+    .addSubcommand((c) =>
+      c.setName('رتبة').setDescription('حدد رتبة الإدارة التي تستخدم هذي الأوامر')
+        .addRoleOption((o) => o.setName('الرتبة').setDescription('رتبة الإدارة').setRequired(true))
+    )
     .addSubcommand((c) =>
       c.setName('اعطاء').setDescription('أعطِ أو اسحب كوكز وانتصارات')
         .addUserOption((o) => o.setName('الشخص').setDescription('الشخص').setRequired(true))
