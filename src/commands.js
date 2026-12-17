@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 
 export const commands = [
   new SlashCommandBuilder()
@@ -25,5 +25,27 @@ export const commands = [
     .addBooleanOption((o) => o.setName('استقبال').setDescription('نعم = أستقبل، لا = أوقف').setRequired(true)),
   new SlashCommandBuilder().setName('تعال').setDescription('البوت يدخل الروم الصوتي اللي أنت فيه ويبقى فيه').setDMPermission(false),
   new SlashCommandBuilder().setName('اطلع').setDescription('البوت يطلع من الروم الصوتي').setDMPermission(false),
+  new SlashCommandBuilder()
+    .setName('رصيد').setDescription('اعرض رصيدك أو رصيد شخص').setDMPermission(false)
+    .addUserOption((o) => o.setName('الشخص').setDescription('اختياري: شخص ثاني').setRequired(false)),
+  new SlashCommandBuilder().setName('راتب').setDescription('استلم راتبك اليومي من الكوكز 🍪').setDMPermission(false),
+  new SlashCommandBuilder().setName('متجر').setDescription('متجر السيرفر: اشترِ رتباً ومنتجات بالكوكز').setDMPermission(false),
+  new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب').setDMPermission(false),
+  new SlashCommandBuilder()
+    .setName('اعطاء').setDescription('(أدمن) أعطِ أو اسحب كوكز وانتصارات').setDMPermission(false)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addUserOption((o) => o.setName('الشخص').setDescription('الشخص').setRequired(true))
+    .addIntegerOption((o) => o.setName('المبلغ').setDescription('موجب للإعطاء وسالب للسحب').setRequired(false))
+    .addIntegerOption((o) => o.setName('انتصارات').setDescription('عدد الانتصارات للإضافة').setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('اضافة_منتج').setDescription('(أدمن) أضف منتجاً للمتجر').setDMPermission(false)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج').setRequired(true).setMaxLength(60))
+    .addIntegerOption((o) => o.setName('السعر').setDescription('السعر بالكوكز').setRequired(true).setMinValue(1))
+    .addRoleOption((o) => o.setName('الرتبة').setDescription('اختياري: رتبة تُعطى عند الشراء').setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('حذف_منتج').setDescription('(أدمن) احذف منتجاً من المتجر').setDMPermission(false)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج بالضبط').setRequired(true)),
   new SlashCommandBuilder().setName('ping').setDescription('اختبار سرعة البوت'),
 ].map((c) => c.toJSON());

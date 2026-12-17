@@ -1,0 +1,271 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
+  PermissionFlagsBits, StringSelectMenuBuilder,
+} from 'discord.js';
+
+// ===== نظام الفلوس (كوكز / Cs) =====
+export const CUR_NAME = 'كوكز';
+export const CUR_SHORT = 'Cs'; // أول وآخر حرف من Cookies
+const DAILY = 150;
+const DAY = 24 * 3600_000;
+
+const DIR = process.env.DATA_DIR || './data';
+const FILE = path.join(DIR, 'economy.json');
+let db = { guilds: {} };
+try {
+  db = { guilds: {}, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
+} catch {}
+function save() {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(FILE + '.tmp', JSON.stringify(db));
+  fs.renameSync(FILE + '.tmp', FILE);
+}
+
+const G = (gid) =>
+  (db.guilds[gid] ??= { users: {}, shop: [], top: { rich: { roleId: null, holder: null }, gamer: { roleId: null, holder: null } } });
+const U = (g, uid) => (g.users[uid] ??= { coins: 0, wins: 0, lastDaily: 0, items: [] });
+export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} 🍪`;
+
+// ===== رتب التوب (تنتقل لمن يتفوق) =====
+const TOP = {
+  rich: { label: '👑 الأغنى', color: 0xf1c40f, val: (u) => u.coins, title: 'الأغنى في السيرفر' },
+  gamer: { label: '🏆 بطل الألعاب', color: 0xe67e22, val: (u) => u.wins, title: 'بطل الألعاب' },
+};
+
+async function syncTop(guild) {
+  const g = G(guild.id);
+  const changes = [];
+  for (const [kind, t] of Object.entries(TOP)) {
+    const entries = Object.entries(g.users).map(([id, u]) => [id, t.val(u)]).filter(([, v]) => v > 0);
+    if (!entries.length) continue;
+    const max = Math.max(...entries.map((e) => e[1]));
+    const leaders = entries.filter((e) => e[1] === max).map((e) => e[0]);
+    const cur = g.top[kind].holder;
+    const next = leaders.includes(cur) ? cur : leaders[0]; // التعادل: يبقى الحالي
+    if (next === cur) continue;
+    g.top[kind].failed = false;
+    try {
+      let role = g.top[kind].roleId ? (guild.roles.cache.get(g.top[kind].roleId) ?? (await guild.roles.fetch(g.top[kind].roleId).catch(() => null))) : null;
+      role ??= guild.roles.cache.find((r) => r.name === t.label) ?? (await guild.roles.create({ name: t.label, color: t.color, hoist: true, reason: 'رتبة توب' }));
+      g.top[kind].roleId = role.id;
+      if (cur) {
+        const old = await guild.members.fetch(cur).catch(() => null);
+        await old?.roles.remove(role).catch(() => {});
+      }
+      await (await guild.members.fetch(next)).roles.add(role);
+    } catch (e) {
+      g.top[kind].failed = true;
+      console.warn('[eco] role sync failed:', kind, e?.code ?? e?.message ?? e);
+    }
+    g.top[kind].holder = next;
+    changes.push({ kind, title: t.title, to: next, from: cur });
+  }
+  save();
+  return changes;
+}
+
+async function announce(channel, changes) {
+  for (const c of changes) {
+    const ids = [c.to, c.from].filter(Boolean);
+    await channel
+      ?.send({
+        content: `${TOP[c.kind].label.split(' ')[0]} <@${c.to}> صار **${c.title}**!` + (c.from ? ` (بدل <@${c.from}>)` : ''),
+        allowedMentions: { users: ids },
+      })
+      .catch(() => {});
+  }
+}
+
+// ===== واجهة للألعاب: تُستدعى عند فوز لاعب =====
+export async function awardWin(guild, userId, coins, channel) {
+  const g = G(guild.id);
+  const u = U(g, userId);
+  u.coins += coins;
+  u.wins += 1;
+  save();
+  await announce(channel, await syncTop(guild));
+}
+
+// ===== مساعدات =====
+const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
+const isAdmin = (i) => i.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+
+async function nameOf(guild, id) {
+  const m = guild.members.cache.get(id) ?? (await guild.members.fetch(id).catch(() => null));
+  return m?.displayName ?? `<@${id}>`;
+}
+
+async function topEmbed(guild, kind) {
+  const g = G(guild.id);
+  const t = TOP[kind];
+  const rows = Object.entries(g.users)
+    .map(([id, u]) => [id, t.val(u)])
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+  const medals = ['🥇', '🥈', '🥉'];
+  const lines = await Promise.all(
+    rows.map(async ([id, v], idx) => `${medals[idx] ?? `**${idx + 1}.**`} ${await nameOf(guild, id)} — ${kind === 'rich' ? fmt(v) : `${v} فوز`}`)
+  );
+  const e = new EmbedBuilder()
+    .setColor(t.color)
+    .setTitle(kind === 'rich' ? '👑 الأغنياء' : '🏆 أبطال الألعاب')
+    .setDescription(lines.join('\n') || 'ما أحد هنا بعد! ابدأوا اللعب والكسب 🍪');
+  if (g.top[kind].failed) e.setFooter({ text: '⚠️ ما قدرت أعطي الرتبة: أعطني صلاحية Manage Roles وارفع رتبتي فوقها' });
+  else e.setFooter({ text: `صاحب الرتبة ${t.label} ينتقل لمن يتفوق عليه` });
+  return e;
+}
+
+const topRow = (active) =>
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('eco_top:rich').setLabel('الأغنياء').setEmoji('👑').setStyle(active === 'rich' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('eco_top:gamer').setLabel('أبطال الألعاب').setEmoji('🏆').setStyle(active === 'gamer' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+  );
+
+function shopView(guild) {
+  const g = G(guild.id);
+  const e = new EmbedBuilder().setColor(0x5865f2).setTitle(`🛒 متجر السيرفر (${CUR_NAME})`);
+  if (!g.shop.length) {
+    e.setDescription('المتجر فاضي حالياً. الأدمن يضيف منتجات بالأمر `/اضافة_منتج` 🍪');
+    return { embeds: [e], components: [] };
+  }
+  e.setDescription(g.shop.map((it) => `**${it.name}** — ${fmt(it.price)}${it.roleId ? ` (رتبة <@&${it.roleId}>)` : ''}`).join('\n'));
+  return {
+    embeds: [e],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('eco_buy')
+          .setPlaceholder('🛍️ اختر منتجاً لشرائه')
+          .addOptions(g.shop.slice(0, 25).map((it) => ({ label: it.name.slice(0, 100), description: fmt(it.price), value: it.id })))
+      ),
+    ],
+  };
+}
+
+// يرجع true إذا تعامل مع التفاعل
+export async function handleEconomyInteraction(i) {
+  try {
+    // ===== أوامر =====
+    if (i.isChatInputCommand()) {
+      const names = ['رصيد', 'راتب', 'متجر', 'توب', 'اعطاء', 'اضافة_منتج', 'حذف_منتج'];
+      if (!names.includes(i.commandName)) return false;
+      if (!i.guild) return void (await i.reply(eph('نظام الفلوس يعمل داخل السيرفر فقط 🍪')));
+      const g = G(i.guild.id);
+
+      if (i.commandName === 'رصيد') {
+        const target = i.options.getUser('الشخص') ?? i.user;
+        if (target.bot) return void (await i.reply(eph('البوتات ما عندها فلوس 🤖')));
+        const u = U(g, target.id);
+        const rank = Object.values(g.users).filter((x) => x.coins > u.coins).length + 1;
+        const owned = u.items.map((id) => g.shop.find((s) => s.id === id)?.name).filter(Boolean);
+        const e = new EmbedBuilder()
+          .setColor(0xf1c40f)
+          .setTitle(`💰 رصيد ${await nameOf(i.guild, target.id)}`)
+          .addFields(
+            { name: 'الرصيد', value: fmt(u.coins), inline: true },
+            { name: 'الانتصارات', value: `🏆 ${u.wins}`, inline: true },
+            { name: 'الترتيب', value: `#${rank}`, inline: true },
+            { name: 'المشتريات', value: owned.length ? owned.join('، ') : 'لا شيء بعد' }
+          );
+        return void (await i.reply({ embeds: [e] }));
+      }
+
+      if (i.commandName === 'راتب') {
+        const u = U(g, i.user.id);
+        const left = u.lastDaily + DAY - Date.now();
+        if (left > 0) return void (await i.reply(eph(`راتبك جاهز <t:${Math.ceil((Date.now() + left) / 1000)}:R> ⏳`)));
+        u.lastDaily = Date.now();
+        u.coins += DAILY;
+        save();
+        await i.reply(`استلمت راتبك اليومي: **${fmt(DAILY)}** 🎉\nرصيدك الآن: ${fmt(u.coins)}`);
+        return void (await announce(i.channel, await syncTop(i.guild)));
+      }
+
+      if (i.commandName === 'متجر') return void (await i.reply(shopView(i.guild)));
+
+      if (i.commandName === 'توب') {
+        return void (await i.reply({ embeds: [await topEmbed(i.guild, 'rich')], components: [topRow('rich')] }));
+      }
+
+      // ---- أوامر الأدمن ----
+      if (!isAdmin(i)) return void (await i.reply(eph('هذا الأمر للأدمن فقط 🔒')));
+
+      if (i.commandName === 'اعطاء') {
+        const target = i.options.getUser('الشخص');
+        if (target.bot) return void (await i.reply(eph('البوتات ما عندها فلوس 🤖')));
+        const amount = i.options.getInteger('المبلغ') ?? 0;
+        const wins = i.options.getInteger('انتصارات') ?? 0;
+        const u = U(g, target.id);
+        u.coins = Math.max(0, u.coins + amount);
+        u.wins = Math.max(0, u.wins + wins);
+        save();
+        await i.reply({ content: `تم ✅ رصيد <@${target.id}> الآن: ${fmt(u.coins)} | 🏆 ${u.wins}`, allowedMentions: { parse: [] } });
+        return void (await announce(i.channel, await syncTop(i.guild)));
+      }
+
+      if (i.commandName === 'اضافة_منتج') {
+        const name = i.options.getString('الاسم').trim().slice(0, 60);
+        const price = i.options.getInteger('السعر');
+        const role = i.options.getRole('الرتبة');
+        if (role && !role.editable) return void (await i.reply(eph('ما أقدر أعطي هذي الرتبة: ارفع رتبتي فوقها في إعدادات السيرفر 🔒')));
+        if (g.shop.length >= 25) return void (await i.reply(eph('وصلت الحد الأقصى: 25 منتج')));
+        g.shop.push({ id: crypto.randomBytes(4).toString('hex'), name, price, roleId: role?.id ?? null });
+        save();
+        return void (await i.reply(eph(`تمت إضافة **${name}** بسعر ${fmt(price)} ✅`)));
+      }
+
+      if (i.commandName === 'حذف_منتج') {
+        const name = i.options.getString('الاسم').trim();
+        const idx = g.shop.findIndex((s) => s.name === name);
+        if (idx < 0) return void (await i.reply(eph('ما لقيت منتج بهذا الاسم')));
+        g.shop.splice(idx, 1);
+        save();
+        return void (await i.reply(eph(`تم حذف **${name}** ✅`)));
+      }
+      return true;
+    }
+
+    // ===== أزرار وقوائم =====
+    const [kind, arg] = (i.customId ?? '').split(':');
+    if (!kind?.startsWith('eco_')) return false;
+
+    if (kind === 'eco_top') {
+      return void (await i.update({ embeds: [await topEmbed(i.guild, arg)], components: [topRow(arg)] }));
+    }
+
+    if (kind === 'eco_buy') {
+      const g = G(i.guild.id);
+      const item = g.shop.find((s) => s.id === i.values[0]);
+      if (!item) return void (await i.reply(eph('هذا المنتج لم يعد موجوداً')));
+      const u = U(g, i.user.id);
+      if (u.items.includes(item.id)) return void (await i.reply(eph('عندك هذا المنتج أصلاً 😄')));
+      if (u.coins < item.price) return void (await i.reply(eph(`رصيدك ما يكفي 😕 تحتاج ${fmt(item.price - u.coins)} زيادة`)));
+      if (item.roleId) {
+        const role = i.guild.roles.cache.get(item.roleId);
+        if (!role || !role.editable) return void (await i.reply(eph('ما أقدر أعطيك الرتبة الآن، كلّم الأدمن 😕')));
+        try {
+          await i.member.roles.add(role);
+        } catch {
+          return void (await i.reply(eph('ما قدرت أعطيك الرتبة، كلّم الأدمن 😕')));
+        }
+      }
+      u.coins -= item.price;
+      u.items.push(item.id);
+      save();
+      await i.reply(eph(`اشتريت **${item.name}** بـ ${fmt(item.price)} 🎉\nرصيدك الآن: ${fmt(u.coins)}`));
+      return void (await announce(i.channel, await syncTop(i.guild)));
+    }
+  } catch (err) {
+    console.error('economy error:', err);
+    try {
+      if (i.deferred || i.replied) await i.followUp(eph('صار خطأ 😅'));
+      else await i.reply(eph('صار خطأ 😅'));
+    } catch {}
+    return true;
+  }
+  return false;
+}
