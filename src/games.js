@@ -133,6 +133,9 @@ const GAMES = {
   ttt: 'إكس أو',
 };
 
+const arcadeUrl = () =>
+  process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
+
 function panel(ownerId, name, avatarUrl) {
   const item = (emoji, name, desc, reward, id, style) =>
     new SectionBuilder()
@@ -152,7 +155,19 @@ function panel(ownerId, name, avatarUrl) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'سؤال عام في القناة، وأول من يجاوب صح يفوز.', `${REWARD.quiz} Cs`, 'quiz', ButtonStyle.Success))
+    .addSectionComponents(item('🧠', 'سؤال', 'سؤال عام في القناة، وأول من يجاوب صح يفوز.', `${REWARD.quiz} Cs`, 'quiz', ButtonStyle.Success));
+  // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
+  const arcade = arcadeUrl();
+  if (arcade) {
+    container
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: الشطرنج حالياً، وألعاب ثانية قريباً.'))
+          .setButtonAccessory(new ButtonBuilder().setLabel('اركيد').setStyle(ButtonStyle.Link).setURL(arcade))
+      );
+  }
+  container
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# هذي اللوحة لك وحدك • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة`))
     .addActionRowComponents(

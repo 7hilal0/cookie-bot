@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الشطرنج ♟️ — اركيد</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; min-height: 100vh; font-family: 'Segoe UI', Tahoma, system-ui, sans-serif; color: #e8eefc;
+    background: radial-gradient(1200px 600px at 50% -10%, #1d3a7a 0%, #0c1226 55%, #070a14 100%); }
+  .wrap { max-width: 620px; margin: 0 auto; padding: 16px 12px 40px; }
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .top a { color: #8fbaff; text-decoration: none; font-weight: 700; }
+  h1 { margin: 0; font-size: 24px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  select, button { font: inherit; color: #e8eefc; background: rgba(255,255,255,.08); border: 1px solid rgba(120,170,255,.35);
+    border-radius: 10px; padding: 8px 12px; }
+  button { cursor: pointer; font-weight: 700; }
+  button:hover { background: rgba(90,162,255,.28); }
+  button.primary { background: #3b82f6; border-color: #3b82f6; }
+  #status { text-align: center; font-size: 19px; font-weight: 700; min-height: 30px; margin: 10px 0; }
+  #status.end { color: #7ab8ff; }
+  .boardwrap { width: min(96vw, 560px); margin: 0 auto; }
+  #board { direction: ltr; display: grid; grid-template-columns: repeat(8, 1fr); border-radius: 12px; overflow: hidden;
+    border: 4px solid #1f3b7a; box-shadow: 0 10px 40px rgba(0,0,0,.5); user-select: none; }
+  .sq { aspect-ratio: 1 / 1; min-width: 0; position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer;
+    font-size: min(10.5vw, 58px); line-height: 1; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', 'DejaVu Sans', serif; }
+  .sq.l { background: #c5d4ee; } .sq.d { background: #5379b3; }
+  .sq.last::before { content: ''; position: absolute; inset: 0; background: rgba(90,200,255,.38); }
+  .sq.sel::before { content: ''; position: absolute; inset: 0; background: rgba(60,220,160,.55); }
+  .sq.chk::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,60,60,.9), rgba(255,60,60,0) 70%); }
+  .sq .dot { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(15,25,60,.4); }
+  .sq.cap::after { content: ''; position: absolute; inset: 4%; border-radius: 50%; border: 4px solid rgba(15,25,60,.45); }
+  .pc { position: relative; z-index: 1; }
+  .pc.w { color: #fff; text-shadow: 0 0 2px #0b1220, 0 0 2px #0b1220, 0 1px 3px #0b1220; }
+  .pc.b { color: #0e1424; text-shadow: 0 0 2px #cfe0ff, 0 0 1px #cfe0ff; }
+  .co { position: absolute; font-size: 10px; font-weight: 700; opacity: .75; font-family: system-ui, sans-serif; z-index: 2; }
+  .l .co { color: #5379b3; } .d .co { color: #c5d4ee; }
+  .co.rk { top: 2px; left: 3px; } .co.fl { bottom: 1px; right: 3px; }
+  #promo { position: fixed; inset: 0; background: rgba(5,8,20,.75); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #promo.show { display: flex; }
+  #promo .box { background: #131c38; border: 1px solid #3b82f6; border-radius: 16px; padding: 18px; text-align: center; }
+  #promo .row { display: flex; gap: 10px; margin-top: 10px; direction: ltr; }
+  #promo button { font-size: 44px; padding: 6px 14px; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', serif; }
+  .hint { text-align: center; color: #7f93bb; font-size: 13px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a href="/">← اركيد</a><h1>الشطرنج ♟️</h1></div>
+  <div class="controls">
+    <select id="mode"><option value="ai">ضد كوكي 🍪</option><option value="two">لاعبين اثنين</option></select>
+    <select id="color"><option value="1">ألعب بالأبيض</option><option value="-1">ألعب بالأسود</option></select>
+    <select id="level"><option value="1">سهل</option><option value="2" selected>متوسط</option><option value="3">صعب</option></select>
+    <button id="new" class="primary">لعبة جديدة</button>
+    <button id="undo">تراجع ↩</button>
+    <button id="flip">اقلب 🔄</button>
+  </div>
+  <div id="status"></div>
+  <div class="boardwrap"><div id="board"></div></div>
+  <div class="hint">اضغط على القطعة ثم على المربع اللي تبي تروح له.</div>
+</div>
+<div id="promo"><div class="box"><div>اختر القطعة للترقية</div><div class="row" id="promoRow"></div></div></div>
+<script src="/chess.js"></script>
+<script>
+(function () {
+  const C = window.Chess;
+  const GLYPH = { 1: '♟\uFE0E', 2: '♞', 3: '♝', 4: '♜', 5: '♛', 6: '♚' };
+  const $ = (id) => document.getElementById(id);
+  let state, history, sel, last, mode, human, level, flip, busy, legal, timer;
+
+  function over() { return C.status(state) !== 'playing'; }
+
+  function newGame() {
+    clearTimeout(timer);
+    mode = $('mode').value; human = +$('color').value; level = +$('level').value;
+    $('color').disabled = $('level').disabled = mode !== 'ai';
+    state = C.startState(); history = []; sel = -1; last = null; busy = false;
+    flip = mode === 'ai' && human === -1;
+    render(); maybeAI();
+  }
+
+  function render() {
+    legal = C.legal(state);
+    const targets = new Map();
+    if (sel >= 0) for (const m of legal) if (m.from === sel) targets.set(m.to, m);
+    const kingSq = C.inCheck(state, state.turn) ? state.board.indexOf(state.turn * C.K) : -1;
+    const b = $('board'); b.innerHTML = '';
+    for (let i = 0; i < 64; i++) {
+      const sq = flip ? 63 - i : i, r = sq >> 3, c = sq & 7;
+      const el = document.createElement('div');
+      el.className = 'sq ' + ((r + c) % 2 ? 'd' : 'l');
+      if (last && (sq === last.from || sq === last.to)) el.classList.add('last');
+      if (sq === sel) el.classList.add('sel');
+      if (sq === kingSq) el.classList.add('chk');
+      if (i % 8 === 0) { const t = document.createElement('span'); t.className = 'co rk'; t.textContent = 8 - r; el.appendChild(t); }
+      if (i >= 56) { const t = document.createElement('span'); t.className = 'co fl'; t.textContent = 'abcdefgh'[c]; el.appendChild(t); }
+      const p = state.board[sq];
+      if (targets.has(sq)) { if (p) el.classList.add('cap'); else { const d = document.createElement('div'); d.className = 'dot'; el.appendChild(d); } }
+      if (p) { const s = document.createElement('span'); s.className = 'pc ' + (p > 0 ? 'w' : 'b'); s.textContent = GLYPH[Math.abs(p)]; el.appendChild(s); }
+      el.onclick = () => onSquare(sq);
+      b.appendChild(el);
+    }
+    setStatus();
+  }
+
+  function setStatus() {
+    const st = C.status(state), el = $('status');
+    el.className = st === 'playing' ? '' : 'end';
+    const who = (t) => (t === 1 ? 'الأبيض' : 'الأسود');
+    if (st === 'checkmate') {
+      const winner = -state.turn;
+      el.textContent = mode === 'ai' ? (winner === human ? 'كش مات! مبروك فزت 🎉' : 'كش مات! كوكي فاز 🍪') : `كش مات! فاز ${who(winner)} 🎉`;
+    } else if (st === 'stalemate') el.textContent = 'تعادل (ستاليمات) 🤝';
+    else if (st === 'draw50') el.textContent = 'تعادل (قاعدة الـ 50 حركة) 🤝';
+    else if (st === 'insufficient') el.textContent = 'تعادل (قطع غير كافية) 🤝';
+    else if (busy) el.textContent = 'كوكي يفكر… 🤔';
+    else el.textContent = (mode === 'ai' ? (state.turn === human ? 'دورك' : 'دور كوكي') : 'دور ' + who(state.turn)) + (C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '');
+  }
+
+  function onSquare(sq) {
+    if (busy || over() || (mode === 'ai' && state.turn !== human)) return;
+    if (sel >= 0) {
+      const ms = legal.filter((m) => m.from === sel && m.to === sq);
+      if (ms.length) { if (ms[0].promo) return askPromo(ms); return play(ms[0]); }
+    }
+    const p = state.board[sq];
+    sel = p && Math.sign(p) === state.turn ? sq : -1;
+    render();
+  }
+
+  function askPromo(ms) {
+    const row = $('promoRow'); row.innerHTML = '';
+    for (const m of ms) {
+      const bt = document.createElement('button');
+      bt.textContent = GLYPH[m.promo];
+      bt.onclick = () => { $('promo').classList.remove('show'); play(m); };
+      row.appendChild(bt);
+    }
+    $('promo').classList.add('show');
+  }
+
+  function play(m) {
+    history.push({ state, last });
+    state = C.makeMove(state, m); last = m; sel = -1;
+    render(); maybeAI();
+  }
+
+  function maybeAI() {
+    if (mode !== 'ai' || over() || state.turn === human) return;
+    busy = true; setStatus();
+    timer = setTimeout(() => {
+      const m = C.bestMove(state, level);
+      busy = false;
+      if (m) play(m); else render();
+    }, 350);
+  }
+
+  function undo() {
+    if (busy || !history.length) return;
+    let h = history.pop();
+    if (mode === 'ai' && h.state.turn !== human && history.length) h = history.pop();
+    state = h.state; last = h.last; sel = -1;
+    render();
+  }
+
+  $('new').onclick = newGame;
+  $('undo').onclick = undo;
+  $('flip').onclick = () => { flip = !flip; render(); };
+  $('mode').onchange = newGame;
+  $('color').onchange = newGame;
+  $('level').onchange = () => { level = +$('level').value; };
+  newGame();
+})();
+</script>
+</body>
+</html>
