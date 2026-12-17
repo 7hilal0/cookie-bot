@@ -3,14 +3,17 @@ import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder } from 'discord.js';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
 import { isBotAdmin } from './perms.js';
+import { buildPalette, makeMapper, encodeGif } from './gif-encoder.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 GlobalFonts.registerFromPath(path.join(dir, '../assets/font.ttf'), 'CookieFont');
 const F = (px) => `bold ${px}px CookieFont`;
 
 let bgPromise, starPromise;
-const starImg = () => (starPromise ??= loadImage(path.join(dir, '../assets/star.png')).catch(() => null));
 const background = () => (bgPromise ??= loadImage(path.join(dir, '../assets/welcome-bg.jpg')).catch(() => null));
+// شيت النجمة: 30 إطار (6 أعمدة × 5 صفوف) كل خلية 156×260
+const SHEET = { cols: 6, frames: 30, cw: 156, ch: 260 };
+const starSheet = () => (starPromise ??= loadImage(path.join(dir, '../assets/star-sheet.png')).catch(() => null));
 
 async function avatar(url) {
   try {
@@ -27,53 +30,125 @@ const fit = (x, text, max) => {
   return t === String(text) ? t : t + '…';
 };
 
-// بطاقة الترحيب: الصورة كخلفية + أفاتار العضو + اسمه ورقمه
-export async function renderWelcome({ name, avatarUrl, guildName, count }) {
-  const W = 1000, H = 470;
+const W = 1000, H = 450;
+const CX = W / 2, CY = 160, R = 80;
+const STAR_L = CX - 250, STAR_R = CX + 250; // مركز النجمتين على الجانبين
+const STAR_Y = CY - SHEET.ch / 2;
+// المنطقة اللي تتغير بين الإطارات (النجمتين وما بينهما)
+const RX = STAR_L - SHEET.cw / 2, RY = STAR_Y, RW = STAR_R - STAR_L + SHEET.cw, RH = SHEET.ch;
+const yieldLoop = () => new Promise((r) => setImmediate(r));
+
+// الجزء الثابت من البطاقة (بدون النجوم)
+async function renderBase({ name, avatarUrl, guildName, count }) {
   const c = createCanvas(W, H);
   const x = c.getContext('2d');
   x.beginPath(); x.roundRect(0, 0, W, H, 28); x.clip();
 
-  const [bg, av, star] = await Promise.all([background(), avatar(avatarUrl), starImg()]);
+  const [bg, av] = await Promise.all([background(), avatar(avatarUrl)]);
   if (bg) {
-    // تغطية كاملة بدون تشوه (cover)
     const s = Math.max(W / bg.width, H / bg.height);
     const w = bg.width * s, h = bg.height * s;
     x.drawImage(bg, (W - w) / 2, (H - h) / 2, w, h);
   } else {
     x.fillStyle = '#1d2a22'; x.fillRect(0, 0, W, H);
   }
-  // تعتيم متدرج عشان النص يبان
   const g = x.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, 'rgba(10,15,12,0.25)'); g.addColorStop(1, 'rgba(10,15,12,0.8)');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.fillStyle = '#3b82f6'; x.fillRect(0, 0, W, 8);
 
-  // الأفاتار
-  const cx = W / 2, cy = 205, r = 80;
   x.save();
-  x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.closePath(); x.clip();
-  if (av) x.drawImage(av, cx - r, cy - r, r * 2, r * 2);
-  else { x.fillStyle = '#4b5060'; x.fillRect(cx - r, cy - r, r * 2, r * 2); }
+  x.beginPath(); x.arc(CX, CY, R, 0, Math.PI * 2); x.closePath(); x.clip();
+  if (av) x.drawImage(av, CX - R, CY - R, R * 2, R * 2);
+  else { x.fillStyle = '#4b5060'; x.fillRect(CX - R, CY - R, R * 2, R * 2); }
   x.restore();
   x.lineWidth = 7; x.strokeStyle = '#3b82f6';
-  x.beginPath(); x.arc(cx, cy, r + 4, 0, Math.PI * 2); x.stroke();
-
-  // النجمة فوق صورة العضو
-  if (star) {
-    const sh = 100, sw = star.width * (sh / star.height);
-    x.drawImage(star, cx - sw / 2, 16, sw, sh);
-  }
+  x.beginPath(); x.arc(CX, CY, R + 4, 0, Math.PI * 2); x.stroke();
 
   x.direction = 'rtl'; x.textAlign = 'center';
   x.fillStyle = '#ffffff'; x.font = F(46);
-  x.fillText(`أهلاً بك يا ${fit(x, name, 560)}`, cx, 335);
+  x.fillText(`أهلاً بك يا ${fit(x, name, 560)}`, CX, 335);
   x.fillStyle = '#7ab8ff'; x.font = F(30);
-  x.fillText(`في ${fit(x, guildName, 600)} 🍪`, cx, 385);
+  x.fillText(`في ${fit(x, guildName, 600)} 🍪`, CX, 385);
   x.fillStyle = '#d5dbe3'; x.font = F(24);
-  x.fillText(`أنت العضو رقم ${count}`, cx, 430);
+  x.fillText(`أنت العضو رقم ${count}`, CX, 428);
   x.direction = 'ltr';
-  return c.toBuffer('image/png');
+  return c;
+}
+
+// بطاقة الترحيب كـ GIF متحرك: نجمتان تدوران على جانبي صورة العضو
+export async function renderWelcome(info) {
+  const [base, sheet] = await Promise.all([renderBase(info), starSheet()]);
+  const wk = createCanvas(W, H);
+  const x = wk.getContext('2d');
+  x.drawImage(base, 0, 0);
+  const { cols, frames: N, cw, ch } = SHEET;
+
+  // نرسم كل الإطارات ونحتفظ بالبكسلات
+  const raw = [];
+  for (let f = 0; f < N; f++) {
+    x.drawImage(base, RX, RY, RW, RH, RX, RY, RW, RH);
+    if (sheet) {
+      const src = (k) => [(k % cols) * cw, Math.floor(k / cols) * ch, cw, ch];
+      x.drawImage(sheet, ...src(f), STAR_L - cw / 2, STAR_Y, cw, ch);
+      x.save();
+      x.translate(STAR_R, 0); x.scale(-1, 1); // اليمين مقلوب وبطور مختلف
+      x.drawImage(sheet, ...src((f + N / 2) % N), -cw / 2, STAR_Y, cw, ch);
+      x.restore();
+    }
+    raw.push(f === 0 ? x.getImageData(0, 0, W, H).data : x.getImageData(RX, RY, RW, RH).data);
+    if (f % 6 === 5) await yieldLoop();
+  }
+
+  return buildGif(raw);
+}
+
+// raw[0]: كامل W×H، والباقي: المنطقة المتغيّرة RGBA فقط → GIF
+export async function buildGif(raw) {
+  const N = raw.length;
+  // لوحة الألوان من الجزء الثابت + عينات من النجوم
+  const samples = [];
+  const take = (data, step) => {
+    for (let i = 0; i < data.length; i += 4 * step) if (data[i + 3] >= 128) samples.push(data[i], data[i + 1], data[i + 2]);
+  };
+  take(raw[0], 9);
+  for (let f = 1; f < N; f += 4) take(raw[f], 5);
+  const palette = buildPalette(Uint8Array.from(samples), 255);
+  const TR = 255; // لون شفاف
+  const full = new Uint8Array(768); full.set(palette);
+  const map = makeMapper(palette);
+
+  const state = new Uint8Array(W * H);
+  const frames = [];
+  // الإطار الأول كامل
+  {
+    const d = raw[0], idx = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) idx[i] = d[i * 4 + 3] < 128 ? TR : map(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    state.set(idx);
+    frames.push({ x: 0, y: 0, w: W, h: H, idx, delay: 6, transparent: TR });
+  }
+  // الباقي: فقط البكسلات اللي تغيّرت (البقية شفافة)
+  for (let f = 1; f < N; f++) {
+    const d = raw[f], diff = new Uint8Array(RW * RH).fill(TR);
+    let x0 = RW, y0 = RH, x1 = -1, y1 = -1;
+    for (let yy = 0; yy < RH; yy++) {
+      for (let xx = 0; xx < RW; xx++) {
+        const p = yy * RW + xx, si = (RY + yy) * W + RX + xx;
+        const v = d[p * 4 + 3] < 128 ? TR : map(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]);
+        if (v !== state[si]) {
+          state[si] = v; diff[p] = v;
+          if (xx < x0) x0 = xx; if (xx > x1) x1 = xx;
+          if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+        }
+      }
+    }
+    if (x1 < 0) { frames.push({ x: RX, y: RY, w: 1, h: 1, idx: new Uint8Array([TR]), delay: 6, transparent: TR }); continue; }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, idx = new Uint8Array(w * h);
+    for (let yy = 0; yy < h; yy++) idx.set(diff.subarray((y0 + yy) * RW + x0, (y0 + yy) * RW + x0 + w), yy * w);
+    frames.push({ x: RX + x0, y: RY + y0, w, h, idx, delay: 6, transparent: TR });
+    if (f % 6 === 0) await yieldLoop();
+  }
+  return encodeGif({ width: W, height: H, palette: full, frames });
 }
 
 // روم الترحيب: WELCOME_CHANNEL_ID إن وُجد، وإلا أي روم نصي اسمه فيه "ترحيب"
@@ -92,7 +167,7 @@ async function sendWelcome(member, channel) {
   });
   return channel.send({
     content: `<@${member.id}> أهلاً وسهلاً في **${member.guild.name}** 🍪👋`,
-    files: [new AttachmentBuilder(png, { name: 'welcome.png' })],
+    files: [new AttachmentBuilder(png, { name: 'welcome.gif' })],
     allowedMentions: { users: [member.id] },
   });
 }
