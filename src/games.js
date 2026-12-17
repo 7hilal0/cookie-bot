@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
+  ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { awardWin, fmt } from './economy.js';
@@ -133,26 +134,27 @@ const GAMES = {
 };
 
 function panel(ownerId) {
-  const e = new EmbedBuilder()
-    .setColor(0xe67e22)
-    .setTitle('🎮 لوحة الألعاب')
-    .setDescription(
-      [
-        `✊ **حجرة ورقة مقص** — ضد كوكي أو صديق (${REWARD.rpsBot}-${REWARD.rpsPvp} Cs)`,
-        `❌ **إكس أو** — ضد كوكي أو صديق (${REWARD.tttBot}-${REWARD.tttPvp} Cs)`,
-        `🔢 **خمّن الرقم** — فردي (5 محاولات + تلميح) أو جماعي (7 دقائق) — الجائزة ${REWARD.guess} Cs`,
-        `🧠 **سؤال** — أول من يجاوب صح يفوز (${REWARD.quiz} Cs)`,
-      ].join('\n')
-    )
-    .setFooter({ text: `هذي اللوحة لك وحدك • اضغط لعبة للبدء • الفوز يعطيك كوكز 🍪 • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة` });
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`gm_menu:rps:${ownerId}`).setLabel('حجرة ورقة مقص').setEmoji('✊').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`gm_menu:ttt:${ownerId}`).setLabel('إكس أو').setEmoji('❌').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`gm_menu:guess:${ownerId}`).setLabel('خمّن الرقم').setEmoji('🔢').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`gm_menu:quiz:${ownerId}`).setLabel('سؤال').setEmoji('🧠').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
-  );
-  return { embeds: [e], components: [row] };
+  const item = (emoji, name, desc, reward, id, style) =>
+    new SectionBuilder()
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${emoji} ${name}\n${desc}\n-# 🎁 ${reward}`))
+      .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_menu:${id}:${ownerId}`).setLabel('العب').setStyle(style));
+  const container = new ContainerBuilder()
+    .setAccentColor(0xe67e22)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('# 🎮 لوحة الألعاب\nاختر لعبة وابدأ، والفوز يعطيك كوكز 🍪'))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs`, 'rps', ButtonStyle.Primary))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs`, 'ttt', ButtonStyle.Primary))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs`, 'guess', ButtonStyle.Success))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(item('🧠', 'سؤال', 'سؤال عام في القناة، وأول من يجاوب صح يفوز.', `${REWARD.quiz} Cs`, 'quiz', ButtonStyle.Success))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# هذي اللوحة لك وحدك • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة`))
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger))
+    );
+  return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
 // اختيار الخصم (رسالة تظهر لك أنت فقط)
