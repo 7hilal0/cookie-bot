@@ -46,7 +46,7 @@ export async function renderWelcome({ name, avatarUrl, guildName, count }) {
   const g = x.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, 'rgba(10,15,12,0.25)'); g.addColorStop(1, 'rgba(10,15,12,0.8)');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  x.fillStyle = '#f1c40f'; x.fillRect(0, 0, W, 8);
+  x.fillStyle = '#3b82f6'; x.fillRect(0, 0, W, 8);
 
   // الأفاتار
   const cx = W / 2, cy = 130, r = 80;
@@ -55,13 +55,13 @@ export async function renderWelcome({ name, avatarUrl, guildName, count }) {
   if (av) x.drawImage(av, cx - r, cy - r, r * 2, r * 2);
   else { x.fillStyle = '#4b5060'; x.fillRect(cx - r, cy - r, r * 2, r * 2); }
   x.restore();
-  x.lineWidth = 7; x.strokeStyle = '#f1c40f';
+  x.lineWidth = 7; x.strokeStyle = '#3b82f6';
   x.beginPath(); x.arc(cx, cy, r + 4, 0, Math.PI * 2); x.stroke();
 
   x.direction = 'rtl'; x.textAlign = 'center';
   x.fillStyle = '#ffffff'; x.font = F(46);
   x.fillText(`أهلاً بك يا ${fit(x, name, 560)}`, cx, 285);
-  x.fillStyle = '#ffd24a'; x.font = F(30);
+  x.fillStyle = '#7ab8ff'; x.font = F(30);
   x.fillText(`في ${fit(x, guildName, 600)} 🍪`, cx, 335);
   x.fillStyle = '#d5dbe3'; x.font = F(24);
   x.fillText(`أنت العضو رقم ${count}`, cx, 380);
