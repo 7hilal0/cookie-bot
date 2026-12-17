@@ -27,7 +27,7 @@ export function friendlyError(err) {
   const status = err?.status;
   if (status === 401 || status === 403) return 'مفتاح الذكاء الاصطناعي غير صحيح 🔑';
   if (status === 402) return 'رصيد الذكاء الاصطناعي خلص 😢';
-  if (status === 429) return 'الضغط عالي الحين، جرب بعد شوي ⏳';
+  if (status === 429 || status === 503) return 'الضغط عالي الحين، جرب بعد شوي ⏳';
   return 'صار خطأ، حاول مرة ثانية 😅';
 }
 
@@ -86,8 +86,19 @@ async function askClaude(system, msgs) {
 }
 
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
+// يعيد المحاولة عند ضغط/تعطل مؤقت من الخدمة (503 وأخواتها)
 export async function generate(system, msgs, json = false) {
-  return PROVIDER === 'claude' ? askClaude(system, msgs) : askGemini(system, msgs, json);
+  const delays = [1500, 3500];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json);
+    } catch (e) {
+      const retryable = [500, 502, 503, 504].includes(e?.status);
+      if (!retryable || attempt >= delays.length) throw e;
+      console.warn(`[ai] ${e.status}، إعادة المحاولة ${attempt + 1}...`);
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
 }
 
 const OUTPUT_FORMAT = `
