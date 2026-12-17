@@ -151,12 +151,14 @@ export async function handleEconomyInteraction(i) {
   try {
     // ===== أوامر =====
     if (i.isChatInputCommand()) {
-      const names = ['رصيد', 'راتب', 'متجر', 'توب', 'اعطاء', 'اضافة_منتج', 'حذف_منتج'];
+      const names = ['رصيد', 'راتب', 'متجر', 'توب', 'ادارة'];
       if (!names.includes(i.commandName)) return false;
+      // أوامر الإدارة كلها تحت /ادارة (أوامر فرعية)
+      const cmd = i.commandName === 'ادارة' ? i.options.getSubcommand() : i.commandName;
       if (!i.guild) return void (await i.reply(eph('نظام الفلوس يعمل داخل السيرفر فقط 🍪')));
       const g = G(i.guild.id);
 
-      if (i.commandName === 'رصيد') {
+      if (cmd === 'رصيد') {
         const target = i.options.getUser('الشخص') ?? i.user;
         if (target.bot) return void (await i.reply(eph('البوتات ما عندها فلوس 🤖')));
         const u = U(g, target.id);
@@ -174,7 +176,7 @@ export async function handleEconomyInteraction(i) {
         return void (await i.reply({ embeds: [e] }));
       }
 
-      if (i.commandName === 'راتب') {
+      if (cmd === 'راتب') {
         const u = U(g, i.user.id);
         const left = u.lastDaily + DAY - Date.now();
         if (left > 0) return void (await i.reply(eph(`راتبك جاهز <t:${Math.ceil((Date.now() + left) / 1000)}:R> ⏳`)));
@@ -185,16 +187,16 @@ export async function handleEconomyInteraction(i) {
         return void (await announce(i.channel, await syncTop(i.guild)));
       }
 
-      if (i.commandName === 'متجر') return void (await i.reply(shopView(i.guild)));
+      if (cmd === 'متجر') return void (await i.reply(shopView(i.guild)));
 
-      if (i.commandName === 'توب') {
+      if (cmd === 'توب') {
         return void (await i.reply({ embeds: [await topEmbed(i.guild, 'rich')], components: [topRow('rich')] }));
       }
 
       // ---- أوامر الأدمن ----
-      if (!isAdmin(i)) return void (await i.reply(eph('هذا الأمر للأدمن فقط 🔒')));
+      if (!isAdmin(i)) return void (await i.reply(eph('هذا الأمر للإدارة فقط 🔒')));
 
-      if (i.commandName === 'اعطاء') {
+      if (cmd === 'اعطاء') {
         const target = i.options.getUser('الشخص');
         if (target.bot) return void (await i.reply(eph('البوتات ما عندها فلوس 🤖')));
         const amount = i.options.getInteger('المبلغ') ?? 0;
@@ -207,7 +209,7 @@ export async function handleEconomyInteraction(i) {
         return void (await announce(i.channel, await syncTop(i.guild)));
       }
 
-      if (i.commandName === 'اضافة_منتج') {
+      if (cmd === 'اضافة_منتج') {
         const name = i.options.getString('الاسم').trim().slice(0, 60);
         const price = i.options.getInteger('السعر');
         const role = i.options.getRole('الرتبة');
@@ -218,7 +220,7 @@ export async function handleEconomyInteraction(i) {
         return void (await i.reply(eph(`تمت إضافة **${name}** بسعر ${fmt(price)} ✅`)));
       }
 
-      if (i.commandName === 'حذف_منتج') {
+      if (cmd === 'حذف_منتج') {
         const name = i.options.getString('الاسم').trim();
         const idx = g.shop.findIndex((s) => s.name === name);
         if (idx < 0) return void (await i.reply(eph('ما لقيت منتج بهذا الاسم')));

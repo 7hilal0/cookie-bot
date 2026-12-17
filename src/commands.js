@@ -31,22 +31,27 @@ export const commands = [
   new SlashCommandBuilder().setName('راتب').setDescription('استلم راتبك اليومي من الكوكز 🍪').setDMPermission(false),
   new SlashCommandBuilder().setName('متجر').setDescription('متجر السيرفر: اشترِ رتباً ومنتجات بالكوكز').setDMPermission(false),
   new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب').setDMPermission(false),
+  // ===== أوامر الإدارة (تظهر لمن عنده Manage Server فقط) =====
   new SlashCommandBuilder()
-    .setName('اعطاء').setDescription('(أدمن) أعطِ أو اسحب كوكز وانتصارات').setDMPermission(false)
+    .setName('ادارة').setDescription('🛡️ أوامر الإدارة').setDMPermission(false)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addUserOption((o) => o.setName('الشخص').setDescription('الشخص').setRequired(true))
-    .addIntegerOption((o) => o.setName('المبلغ').setDescription('موجب للإعطاء وسالب للسحب').setRequired(false))
-    .addIntegerOption((o) => o.setName('انتصارات').setDescription('عدد الانتصارات للإضافة').setRequired(false)),
-  new SlashCommandBuilder()
-    .setName('اضافة_منتج').setDescription('(أدمن) أضف منتجاً للمتجر').setDMPermission(false)
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج').setRequired(true).setMaxLength(60))
-    .addIntegerOption((o) => o.setName('السعر').setDescription('السعر بالكوكز').setRequired(true).setMinValue(1))
-    .addRoleOption((o) => o.setName('الرتبة').setDescription('اختياري: رتبة تُعطى عند الشراء').setRequired(false)),
-  new SlashCommandBuilder()
-    .setName('حذف_منتج').setDescription('(أدمن) احذف منتجاً من المتجر').setDMPermission(false)
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج بالضبط').setRequired(true)),
+    .addSubcommand((c) =>
+      c.setName('اعطاء').setDescription('أعطِ أو اسحب كوكز وانتصارات')
+        .addUserOption((o) => o.setName('الشخص').setDescription('الشخص').setRequired(true))
+        .addIntegerOption((o) => o.setName('المبلغ').setDescription('موجب للإعطاء وسالب للسحب').setRequired(false))
+        .addIntegerOption((o) => o.setName('انتصارات').setDescription('عدد الانتصارات للإضافة').setRequired(false))
+    )
+    .addSubcommand((c) =>
+      c.setName('اضافة_منتج').setDescription('أضف منتجاً للمتجر')
+        .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج').setRequired(true).setMaxLength(60))
+        .addIntegerOption((o) => o.setName('السعر').setDescription('السعر بالكوكز').setRequired(true).setMinValue(1))
+        .addRoleOption((o) => o.setName('الرتبة').setDescription('اختياري: رتبة تُعطى عند الشراء').setRequired(false))
+    )
+    .addSubcommand((c) =>
+      c.setName('حذف_منتج').setDescription('احذف منتجاً من المتجر')
+        .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج بالضبط').setRequired(true))
+    ),
+  new SlashCommandBuilder().setName('مساعدة').setDescription('قائمة الأوامر'),
   new SlashCommandBuilder().setName('العاب').setDescription('لوحة الألعاب: اختر لعبتك بالأزرار 🎮').setDMPermission(false),
   new SlashCommandBuilder().setName('ping').setDescription('اختبار سرعة البوت'),
 ].map((c) => c.toJSON());
