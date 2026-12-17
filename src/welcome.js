@@ -48,12 +48,12 @@ async function renderBase({ name, avatarUrl, guildName, count }) {
   if (bg) {
     const s = Math.max(W / bg.width, H / bg.height);
     const w = bg.width * s, h = bg.height * s;
-    x.drawImage(bg, (W - w) / 2, (H - h) / 2, w, h);
+    x.drawImage(bg, (W - w) / 2, -h * 0.395, w, h); // السماء فوق والغيوم تحت
   } else {
     x.fillStyle = '#1d2a22'; x.fillRect(0, 0, W, H);
   }
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, 'rgba(10,15,12,0.25)'); g.addColorStop(1, 'rgba(10,15,12,0.8)');
+  g.addColorStop(0, 'rgba(4,10,40,0.10)'); g.addColorStop(1, 'rgba(4,10,40,0.58)');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.fillStyle = '#3b82f6'; x.fillRect(0, 0, W, 8);
 
