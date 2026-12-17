@@ -42,44 +42,225 @@
   #promo .box { background: #131c38; border: 1px solid #3b82f6; border-radius: 16px; padding: 18px; text-align: center; }
   #promo .row { display: flex; gap: 10px; margin-top: 10px; direction: ltr; }
   #promo button { font-size: 44px; padding: 6px 14px; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', serif; }
+
+  .card { background: rgba(255,255,255,.05); border: 1px solid rgba(120,170,255,.28); border-radius: 18px; padding: 16px; margin: 12px 0; }
+  .card h2 { margin: 0 0 6px; font-size: 20px; }
+  .card p { margin: 0 0 10px; color: #a9bbdc; font-size: 14px; }
+  .seg { display: flex; gap: 6px; margin: 8px 0; }
+  .seg button { flex: 1; padding: 10px 4px; }
+  .seg button.on { background: #3b82f6; border-color: #3b82f6; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  input[type=text] { font: inherit; color: #e8eefc; background: rgba(255,255,255,.08); border: 1px solid rgba(120,170,255,.35);
+    border-radius: 10px; padding: 8px 12px; min-width: 0; flex: 1; }
+  .who { text-align: center; color: #9fd0ff; margin: 6px 0; font-weight: 700; }
+  .player { display: flex; align-items: center; gap: 8px; width: min(96vw, 560px); margin: 6px auto; font-weight: 700; }
+  .player .dot2 { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #9fb2d6; }
+  .player .dot2.w { background: #fff; } .player .dot2.b { background: #0e1424; }
+  .player.turn { color: #7ab8ff; }
+  .msg { margin-top: 8px; font-size: 14px; min-height: 18px; color: #a9bbdc; }
+  .msg.err { color: #ff8e8e; } .msg.ok { color: #7be0a0; }
+  .roombox { width: min(96vw, 560px); margin: 12px auto; }
+  [hidden] { display: none !important; }
   .hint { text-align: center; color: #7f93bb; font-size: 13px; margin-top: 14px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top"><a href="/">← اركيد</a><h1>الشطرنج ♟️</h1></div>
-  <div class="controls">
-    <select id="mode"><option value="ai">ضد كوكي 🍪</option><option value="two">لاعبين اثنين</option></select>
-    <select id="color"><option value="1">ألعب بالأبيض</option><option value="-1">ألعب بالأسود</option></select>
-    <select id="level"><option value="1">سهل</option><option value="2" selected>متوسط</option><option value="3">صعب</option></select>
-    <button id="new" class="primary">لعبة جديدة</button>
-    <button id="undo">تراجع ↩</button>
-    <button id="flip">اقلب 🔄</button>
-  </div>
-  <div id="status"></div>
-  <div class="boardwrap"><div id="board"></div></div>
-  <div class="hint">اضغط على القطعة ثم على المربع اللي تبي تروح له.</div>
+
+  <section id="lobby">
+    <div class="who" id="who"></div>
+    <div class="row" id="nickRow"><input type="text" id="nick" maxlength="20" placeholder="اسمك (اختياري)"></div>
+
+    <div class="card">
+      <h2>🍪 العب ضد كوكي</h2>
+      <p>اختر لونك والمستوى.</p>
+      <div class="seg" id="segAi"><button data-c="1" class="on">⚪ أبيض</button><button data-c="-1">⚫ أسود</button><button data-c="0">🎲 عشوائي</button></div>
+      <div class="row">
+        <select id="level"><option value="1">سهل</option><option value="2" selected>متوسط</option><option value="3">صعب</option></select>
+        <button id="startAi" class="primary" style="flex:1">ابدأ اللعب</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>👥 العب مع صديق</h2>
+      <p id="roomHelp">أنشئ غرفة وأرسل الرابط لصديقك.</p>
+      <div class="seg" id="segRoom"><button data-c="1" class="on">⚪ أبيض</button><button data-c="-1">⚫ أسود</button><button data-c="0">🎲 عشوائي</button></div>
+      <button id="makeRoom" class="primary" style="width:100%">إنشاء غرفة</button>
+      <div class="row"><input type="text" id="code" maxlength="6" placeholder="عندك كود غرفة؟ اكتبه هنا" style="text-transform:uppercase"><button id="joinRoom">ادخل</button></div>
+      <div class="msg" id="lobbyMsg"></div>
+    </div>
+  </section>
+
+  <section id="game" hidden>
+    <div class="player" id="pTop"></div>
+    <div id="status"></div>
+    <div class="boardwrap"><div id="board"></div></div>
+    <div class="player" id="pBot"></div>
+    <div class="controls" id="ctl" style="justify-content:center">
+      <button id="undo">تراجع ↩</button>
+      <button id="resign">استسلام 🏳️</button>
+      <button id="again" class="primary" hidden>جولة جديدة 🔁</button>
+      <button id="flip">اقلب 🔄</button>
+      <button id="leave">خروج</button>
+    </div>
+    <div class="card roombox" id="roomBox" hidden>
+      <h2>غرفة <span id="roomCode" dir="ltr"></span></h2>
+      <p>شارك الرابط مع صديقك:</p>
+      <div class="row"><input type="text" id="roomLink" readonly dir="ltr"><button id="copy">نسخ</button></div>
+      <div id="inviteBox" hidden>
+        <p style="margin-top:12px">أو ادعُ صديقك من السيرفر (توصله رسالة في الخاص):</p>
+        <div class="row"><input type="text" id="inviteName" maxlength="32" placeholder="يوزر صديقك في ديسكورد"><button id="inviteBtn" class="primary">ادعُ 📩</button></div>
+      </div>
+      <div class="msg" id="roomMsg"></div>
+    </div>
+    <div class="hint" id="hint">اضغط على القطعة ثم على المربع اللي تبي تروح له.</div>
+  </section>
 </div>
 <div id="promo"><div class="box"><div>اختر القطعة للترقية</div><div class="row" id="promoRow"></div></div></div>
 <script src="/chess.js"></script>
 <script>
+// توكن هوية ديسكورد (يجي من رابطك الخاص في لوحة الألعاب)
+(function () {
+  const u = new URL(location.href), t = u.searchParams.get('t');
+  if (t) { try { localStorage.setItem('arcade-t', t); } catch (e) {} u.searchParams.delete('t'); history.replaceState(null, '', u.pathname + u.search); }
+})();
 (function () {
   const C = window.Chess;
   const GLYPH = { 1: '♟\uFE0E', 2: '♞', 3: '♝', 4: '♜', 5: '♛', 6: '♚' };
   const $ = (id) => document.getElementById(id);
-  let state, history, sel, last, mode, human, level, flip, busy, legal, timer;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
 
-  function over() { return C.status(state) !== 'playing'; }
+  // هوية
+  function tokenInfo() {
+    const t = store.get('arcade-t'); if (!t) return null;
+    try {
+      const p = JSON.parse(decodeURIComponent(escape(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')))));
+      return p.e > Date.now() ? p : null;
+    } catch (e) { return null; }
+  }
+  const me = tokenInfo();
+  const authToken = me ? store.get('arcade-t') : null;
+  const myName = () => (me ? me.n : ($('nick').value.trim() || 'ضيف'));
 
-  function newGame() {
-    clearTimeout(timer);
-    mode = $('mode').value; human = +$('color').value; level = +$('level').value;
-    $('color').disabled = $('level').disabled = mode !== 'ai';
-    state = C.startState(); history = []; sel = -1; last = null; busy = false;
-    flip = mode === 'ai' && human === -1;
+  let M = 'ai';                 // 'ai' | 'room'
+  let state, last, sel = -1, flip = false, legal = [], busy = false, timer;
+  // ضد كوكي
+  let hist = [], human = 1, level = 2;
+  // غرفة
+  let roomId = null, seat = null, role = 0, es = null, snap = null;
+  const pick = { ai: 1, room: 1 };
+
+  // ===== الصفحة الرئيسية =====
+  $('who').textContent = me ? 'أهلاً ' + me.n + ' 👋' : '';
+  $('nickRow').hidden = !!me;
+  $('nick').value = store.get('arcade-nick') || '';
+  $('nick').oninput = () => store.set('arcade-nick', $('nick').value);
+  if (me) $('roomHelp').textContent = 'أنشئ غرفة وأرسل الرابط لصديقك، أو ادعُه من السيرفر وتوصله دعوة في الخاص.';
+
+  function seg(id, key) {
+    const el = $(id);
+    el.onclick = (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      pick[key] = +b.dataset.c;
+      for (const x of el.children) x.classList.toggle('on', x === b);
+    };
+  }
+  seg('segAi', 'ai'); seg('segRoom', 'room');
+  const colorOf = (v) => (v === 0 ? (Math.random() < 0.5 ? 1 : -1) : v);
+
+  function show(view) { $('lobby').hidden = view !== 'lobby'; $('game').hidden = view !== 'game'; }
+  const msg = (el, text, cls) => { el.textContent = text || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); };
+
+  // ===== ضد كوكي =====
+  function startAi() {
+    clearTimeout(timer); closeRoom();
+    M = 'ai'; human = colorOf(pick.ai); level = +$('level').value;
+    state = C.startState(); hist = []; sel = -1; last = null; busy = false; snap = null;
+    flip = human === -1;
+    $('roomBox').hidden = true; $('hint').hidden = false;
+    $('undo').hidden = false; $('resign').hidden = true; $('again').hidden = true;
+    show('game'); render(); maybeAI();
+  }
+  function maybeAI() {
+    if (M !== 'ai' || C.status(state) !== 'playing' || state.turn === human) return;
+    busy = true; setStatus();
+    timer = setTimeout(() => {
+      const m = C.bestMove(state, level);
+      busy = false;
+      if (m) applyLocal(m); else render();
+    }, 350);
+  }
+  function applyLocal(m) {
+    hist.push({ state, last });
+    state = C.makeMove(state, m); last = m; sel = -1;
     render(); maybeAI();
   }
 
+  // ===== الغرف =====
+  async function api(path, body) {
+    const r = await fetch('/api/room' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, j };
+  }
+
+  async function createRoom() {
+    msg($('lobbyMsg'), 'جارٍ إنشاء الغرفة…');
+    const r = await api('', { color: pick.room === 1 ? 'w' : pick.room === -1 ? 'b' : 'random', t: authToken, name: myName() });
+    if (!r.ok) return msg($('lobbyMsg'), r.j.error || 'تعذر إنشاء الغرفة', 'err');
+    msg($('lobbyMsg'), '');
+    store.set('chess-seat-' + r.j.id, r.j.seat);
+    enterRoom(r.j.id, r.j.seat, r.j.role);
+  }
+
+  async function joinRoom(id) {
+    id = String(id || '').trim().toUpperCase();
+    if (!id) return msg($('lobbyMsg'), 'اكتب كود الغرفة', 'err');
+    msg($('lobbyMsg'), 'جارٍ الدخول…');
+    const r = await api('/' + id + '/join', { seat: store.get('chess-seat-' + id), t: authToken, name: myName() });
+    if (!r.ok) { show('lobby'); return msg($('lobbyMsg'), r.j.error || 'تعذر الدخول', 'err'); }
+    if (r.j.seat) store.set('chess-seat-' + id, r.j.seat);
+    enterRoom(id, r.j.seat, r.j.role);
+  }
+
+  function enterRoom(id, s, r) {
+    clearTimeout(timer); closeRoom();
+    M = 'room'; roomId = id; seat = s; role = r; state = null; last = null; sel = -1; snap = null; busy = false;
+    history.pushState(null, '', '/chess?r=' + id); // أمان: التحديث يرجّعك لنفس الغرفة
+    $('undo').hidden = true; $('resign').hidden = true; $('again').hidden = true; $('hint').hidden = false;
+    $('roomCode').textContent = id; $('roomLink').value = location.origin + '/chess?r=' + id;
+    $('inviteBox').hidden = !me; msg($('roomMsg'), '');
+    show('game');
+    es = new EventSource('/api/room/' + id + '/events' + (seat ? '?seat=' + seat : ''));
+    es.onmessage = (e) => { snap = JSON.parse(e.data); onSnap(); };
+    es.onerror = () => {};
+  }
+
+  function onSnap() {
+    role = snap.role; state = snap.state; last = snap.last; sel = -1;
+    flip = role === -1;
+    const both = snap.players.w && snap.players.b;
+    $('roomBox').hidden = role === 0 || !!both;
+    $('resign').hidden = role === 0 || !both || !!snap.result;
+    $('again').hidden = role === 0 || !snap.result;
+    render();
+  }
+
+  function closeRoom() {
+    if (es) { es.close(); es = null; }
+    roomId = null; seat = null; role = 0;
+  }
+
+  async function sendMove(m) {
+    const r = await api('/' + roomId + '/move', { seat, from: m.from, to: m.to, promo: m.promo });
+    if (!r.ok) { msg($('roomMsg'), r.j.error || 'تعذر إرسال الحركة', 'err'); }
+  }
+
+  // ===== الرسم =====
   function render() {
     legal = C.legal(state);
     const targets = new Map();
@@ -104,73 +285,107 @@
     setStatus();
   }
 
+  const who = (t) => (t === 1 ? 'الأبيض' : 'الأسود');
+  function names() { // [اسم الأبيض, اسم الأسود]
+    if (M === 'ai') return human === 1 ? [myName(), 'كوكي 🍪'] : ['كوكي 🍪', myName()];
+    return [snap.players.w || '…', snap.players.b || '…'];
+  }
+
   function setStatus() {
-    const st = C.status(state), el = $('status');
-    el.className = st === 'playing' ? '' : 'end';
-    const who = (t) => (t === 1 ? 'الأبيض' : 'الأسود');
-    if (st === 'checkmate') {
-      const winner = -state.turn;
-      el.textContent = mode === 'ai' ? (winner === human ? 'كش مات! مبروك فزت 🎉' : 'كش مات! كوكي فاز 🍪') : `كش مات! فاز ${who(winner)} 🎉`;
-    } else if (st === 'stalemate') el.textContent = 'تعادل (ستاليمات) 🤝';
+    const el = $('status'), n = names();
+    const st = M === 'room' ? (snap.result ? snap.result.type : snap.status) : C.status(state);
+    const over = st !== 'playing';
+    el.className = over ? 'end' : '';
+    // أسماء اللاعبين (الأسفل = أنا)
+    const bottom = flip ? -1 : 1, top = -bottom;
+    const bar = (id, color) => {
+      const p = $(id); p.className = 'player' + (!over && state.turn === color ? ' turn' : '');
+      p.innerHTML = '<span class="dot2 ' + (color === 1 ? 'w' : 'b') + '"></span>';
+      p.appendChild(document.createTextNode(n[color === 1 ? 0 : 1]));
+    };
+    bar('pTop', top); bar('pBot', bottom);
+
+    if (M === 'room') {
+      const r = snap.result;
+      if (!snap.players.w || !snap.players.b) { el.textContent = 'بانتظار صديقك… ⏳'; return; }
+      if (r && r.type === 'checkmate' || r && r.type === 'resign') {
+        const how = r.type === 'resign' ? ' (استسلام الخصم)' : '';
+        el.textContent = role === 0 ? 'فاز ' + n[r.winner === 1 ? 0 : 1] + how
+          : r.winner === role ? 'فزت! 🎉' + how : 'خسرت 😅' + (r.type === 'resign' ? ' (استسلمت)' : ' (كش مات)');
+        return;
+      }
+      if (r) { el.textContent = 'تعادل 🤝'; return; }
+      const chk = C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '';
+      el.textContent = (role === 0 ? 'دور ' + who(state.turn) : state.turn === role ? 'دورك' : 'دور خصمك') + chk;
+      return;
+    }
+    if (st === 'checkmate') { const w = -state.turn; el.textContent = w === human ? 'كش مات! مبروك فزت 🎉' : 'كش مات! كوكي فاز 🍪'; }
+    else if (st === 'stalemate') el.textContent = 'تعادل (ستاليمات) 🤝';
     else if (st === 'draw50') el.textContent = 'تعادل (قاعدة الـ 50 حركة) 🤝';
     else if (st === 'insufficient') el.textContent = 'تعادل (قطع غير كافية) 🤝';
     else if (busy) el.textContent = 'كوكي يفكر… 🤔';
-    else el.textContent = (mode === 'ai' ? (state.turn === human ? 'دورك' : 'دور كوكي') : 'دور ' + who(state.turn)) + (C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '');
+    else el.textContent = (state.turn === human ? 'دورك' : 'دور كوكي') + (C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '');
+  }
+
+  function canMove() {
+    if (M === 'ai') return !busy && C.status(state) === 'playing' && state.turn === human;
+    return snap && role !== 0 && !snap.result && snap.players.w && snap.players.b && state.turn === role;
   }
 
   function onSquare(sq) {
-    if (busy || over() || (mode === 'ai' && state.turn !== human)) return;
+    if (!canMove()) return;
     if (sel >= 0) {
       const ms = legal.filter((m) => m.from === sel && m.to === sq);
-      if (ms.length) { if (ms[0].promo) return askPromo(ms); return play(ms[0]); }
+      if (ms.length) { if (ms[0].promo) return askPromo(ms); return doMove(ms[0]); }
     }
     const p = state.board[sq];
     sel = p && Math.sign(p) === state.turn ? sq : -1;
     render();
   }
+  const doMove = (m) => (M === 'ai' ? applyLocal(m) : (sel = -1, sendMove(m)));
 
   function askPromo(ms) {
     const row = $('promoRow'); row.innerHTML = '';
     for (const m of ms) {
       const bt = document.createElement('button');
       bt.textContent = GLYPH[m.promo];
-      bt.onclick = () => { $('promo').classList.remove('show'); play(m); };
+      bt.onclick = () => { $('promo').classList.remove('show'); doMove(m); };
       row.appendChild(bt);
     }
     $('promo').classList.add('show');
   }
 
-  function play(m) {
-    history.push({ state, last });
-    state = C.makeMove(state, m); last = m; sel = -1;
-    render(); maybeAI();
-  }
-
-  function maybeAI() {
-    if (mode !== 'ai' || over() || state.turn === human) return;
-    busy = true; setStatus();
-    timer = setTimeout(() => {
-      const m = C.bestMove(state, level);
-      busy = false;
-      if (m) play(m); else render();
-    }, 350);
-  }
-
-  function undo() {
-    if (busy || !history.length) return;
-    let h = history.pop();
-    if (mode === 'ai' && h.state.turn !== human && history.length) h = history.pop();
-    state = h.state; last = h.last; sel = -1;
-    render();
-  }
-
-  $('new').onclick = newGame;
-  $('undo').onclick = undo;
+  // ===== الأزرار =====
+  $('startAi').onclick = startAi;
+  $('makeRoom').onclick = createRoom;
+  $('joinRoom').onclick = () => joinRoom($('code').value);
+  $('code').onkeydown = (e) => { if (e.key === 'Enter') joinRoom($('code').value); };
   $('flip').onclick = () => { flip = !flip; render(); };
-  $('mode').onchange = newGame;
-  $('color').onchange = newGame;
-  $('level').onchange = () => { level = +$('level').value; };
-  newGame();
+  $('undo').onclick = () => {
+    if (M !== 'ai' || busy || !hist.length) return;
+    let h = hist.pop();
+    if (h.state.turn !== human && hist.length) h = hist.pop();
+    state = h.state; last = h.last; sel = -1; render();
+  };
+  $('resign').onclick = async () => { if (confirm('تبي تستسلم؟')) await api('/' + roomId + '/resign', { seat }); };
+  $('again').onclick = async () => { await api('/' + roomId + '/rematch', { seat }); };
+  $('leave').onclick = () => { clearTimeout(timer); closeRoom(); history.replaceState(null, '', '/chess'); show('lobby'); msg($('lobbyMsg'), ''); };
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('roomLink').value); msg($('roomMsg'), 'تم نسخ الرابط ✅', 'ok'); }
+    catch (e) { $('roomLink').select(); msg($('roomMsg'), 'حدد الرابط وانسخه', ''); }
+  };
+  $('inviteBtn').onclick = async () => {
+    const q = $('inviteName').value.trim(); if (!q) return;
+    msg($('roomMsg'), 'جارٍ إرسال الدعوة…');
+    const r = await api('/' + roomId + '/invite', { seat, t: authToken, query: q });
+    if (r.ok) { msg($('roomMsg'), 'أرسلت دعوة لـ ' + r.j.name + ' في الخاص ✅', 'ok'); $('inviteName').value = ''; }
+    else msg($('roomMsg'), r.j.error || 'تعذر إرسال الدعوة', 'err');
+  };
+
+  // دخول مباشر برابط غرفة
+  const r0 = new URLSearchParams(location.search).get('r');
+  show('lobby');
+  if (r0) { $('code').value = r0.toUpperCase(); joinRoom(r0); }
 })();
 </script>
 </body>

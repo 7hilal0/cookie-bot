@@ -45,5 +45,11 @@
   </div>
   <footer>The Shooting Star • صُنع بواسطة كوكي</footer>
 </div>
+<script>
+(function () {
+  var u = new URL(location.href), t = u.searchParams.get('t');
+  if (t) { try { localStorage.setItem('arcade-t', t); } catch (e) {} u.searchParams.delete('t'); history.replaceState(null, '', u.pathname + u.search); }
+})();
+</script>
 </body>
 </html>

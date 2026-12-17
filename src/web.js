@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handleApi } from './chess-rooms.js';
 
 // موقع "اركيد": صفحات ثابتة من مجلد web/ (الشطرنج حالياً)
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../web');
@@ -13,10 +14,11 @@ const ROUTES = {
   '/chess.js': ['chess.js', 'text/javascript; charset=utf-8'],
 };
 
-export function startWeb() {
+export function startWeb(ctx = {}) {
   const port = Number(process.env.PORT) || 3000;
   const server = http.createServer((req, res) => {
     const url = (req.url ?? '/').split('?')[0];
+    if (url.startsWith('/api/')) return handleApi(req, res, ctx).catch((e) => { console.error('[web] api:', e); if (!res.headersSent) res.writeHead(500); res.end(); });
     const route = ROUTES[url];
     if (!route || (req.method !== 'GET' && req.method !== 'HEAD')) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
