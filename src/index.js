@@ -6,6 +6,7 @@ import { handleVoiceCommand, restoreVoice } from './voice.js';
 import { handleEconomyInteraction } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
+import { handleModeration } from './moderation.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
 
@@ -74,6 +75,7 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.InteractionCreate, async (i) => {
   if (await handleHelp(i)) return;
+  if (await handleModeration(i)) return;
   if (await handleEconomyInteraction(i)) return;
   if (await handleGamesInteraction(i)) return;
   if (await handleWhisperInteraction(i)) return;

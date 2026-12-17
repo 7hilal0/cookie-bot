@@ -50,6 +50,9 @@ export const commands = [
       c.setName('حذف_منتج').setDescription('احذف منتجاً من المتجر')
         .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج بالضبط').setRequired(true))
     ),
+  new SlashCommandBuilder()
+    .setName('حذف').setDescription('🛡️ احذف عدداً من الرسائل في هذي القناة (للإدارة)').setDMPermission(false)
+    .addIntegerOption((o) => o.setName('العدد').setDescription('من 1 إلى 100').setRequired(true).setMinValue(1).setMaxValue(100)),
   new SlashCommandBuilder().setName('مساعدة').setDescription('قائمة الأوامر'),
   new SlashCommandBuilder().setName('العاب').setDescription('لوحة الألعاب: اختر لعبتك بالأزرار 🎮').setDMPermission(false),
   new SlashCommandBuilder().setName('ping').setDescription('اختبار سرعة البوت'),
