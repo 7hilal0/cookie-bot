@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import '../web/chess.js'; // يعرّف globalThis.Chess
-import { verifyToken } from './arcade-auth.js';
+import { verifyToken, avatarUrl } from './arcade-auth.js';
 
 const C = globalThis.Chess;
 const rooms = new Map();
@@ -34,7 +34,7 @@ function snapshot(room, role) {
     id: room.id, role, rev: room.rev,
     state: { board: s.board, turn: s.turn, castle: s.castle, ep: s.ep, half: s.half, full: s.full },
     last: room.last, result: room.result, status: room.status, moves: room.moves,
-    players: { w: room.seats.w?.name ?? null, b: room.seats.b?.name ?? null },
+    players: { w: room.seats.w ? { n: room.seats.w.name, a: room.seats.w.avatar } : null, b: room.seats.b ? { n: room.seats.b.name, a: room.seats.b.avatar } : null },
   };
 }
 
@@ -102,7 +102,7 @@ export async function handleApi(req, res, ctx = {}) {
     const color = b.color === 'w' ? 1 : b.color === 'b' ? -1 : Math.random() < 0.5 ? 1 : -1;
     const seat = newSeat();
     const room = { id, created: Date.now(), touched: Date.now(), rev: 0, seats: { w: null, b: null }, clients: new Set(), invites: 0 };
-    room.seats[color === 1 ? 'w' : 'b'] = { seat, name: tok?.n ?? (cleanName(b.name) || 'ضيف'), uid: tok?.u ?? null };
+    room.seats[color === 1 ? 'w' : 'b'] = { seat, name: tok?.n ?? (cleanName(b.name) || 'ضيف'), uid: tok?.u ?? null, avatar: avatarUrl(tok?.a) };
     fresh(room); rooms.set(id, room);
     return json(res, 200, { id, seat, role: color });
   }
@@ -141,7 +141,7 @@ export async function handleApi(req, res, ctx = {}) {
     const free = !room.seats.w ? 'w' : !room.seats.b ? 'b' : null;
     if (!free) return json(res, 200, { seat: null, role: 0 });
     const seat = newSeat();
-    room.seats[free] = { seat, name: tok?.n ?? (cleanName(b.name) || 'ضيف'), uid: tok?.u ?? null };
+    room.seats[free] = { seat, name: tok?.n ?? (cleanName(b.name) || 'ضيف'), uid: tok?.u ?? null, avatar: avatarUrl(tok?.a) };
     broadcast(room);
     return json(res, 200, { seat, role: free === 'w' ? 1 : -1 });
   }
@@ -185,7 +185,7 @@ export async function handleApi(req, res, ctx = {}) {
     const me = room.seats.w?.seat === b.seat ? room.seats.w : room.seats.b;
     if (!tok || me?.uid !== tok.u || !ctx.invite) return json(res, 403, { error: 'لازم تفتح اركيد من لوحة الألعاب في ديسكورد عشان تدعو أحد' });
     if (room.seats.w && room.seats.b) return json(res, 409, { error: 'الغرفة ممتلئة' });
-    if (room.invites >= 10) return json(res, 429, { error: 'وصلت الحد الأقصى للدعوات في هذي الغرفة' });
+    if (room.invites >= 25) return json(res, 429, { error: 'وصلت الحد الأقصى للدعوات في هذي الغرفة' });
     const uid = /^\d{5,25}$/.test(String(b.uid ?? '')) ? String(b.uid) : null;
     const query = cleanName(b.query);
     if (!uid && !query) return json(res, 400, { error: 'اختر صديقك من القائمة' });

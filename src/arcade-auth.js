@@ -30,3 +30,11 @@ export function verifyToken(t) {
 
 export const arcadeBase = () =>
   process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
+
+// الأفاتار نخزّنه كمسار قصير داخل التوكن (يقصّر الرابط)، ونرجّعه رابطاً كاملاً عند العرض
+export const avatarPath = (url) =>
+  typeof url === 'string' ? url.replace(/^https:\/\/cdn\.discordapp\.com\//, '').replace(/\?.*$/, '').slice(0, 120) : undefined;
+export const avatarUrl = (path) =>
+  typeof path === 'string' && /^[A-Za-z0-9_\-\/.]{1,120}$/.test(path) && !path.includes('..')
+    ? `https://cdn.discordapp.com/${path}?size=64`
+    : null;

@@ -5,7 +5,7 @@ import {
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { awardWin, fmt } from './economy.js';
-import { signToken } from './arcade-auth.js';
+import { signToken, avatarPath } from './arcade-auth.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
 // الفوز يعطي كوكز وانتصارات (ويحرّك رتبة بطل الألعاب)
@@ -455,7 +455,7 @@ export async function handleGamesInteraction(i) {
       if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
       const base = arcadeUrl();
       if (!base) return void (await i.reply(eph('موقع اركيد مو جاهز بعد 🕹️')));
-      const token = signToken({ u: i.user.id, n: i.member?.displayName ?? i.user.displayName ?? i.user.username, g: i.guild.id });
+      const token = signToken({ u: i.user.id, n: i.member?.displayName ?? i.user.displayName ?? i.user.username, g: i.guild.id, a: avatarPath((i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 64 })) });
       return void (await i.reply({
         content: '🕹️ **اركيد** — هذا رابطك الخاص (لا تشاركه مع أحد، عشان باسمك تنرسل الدعوات).',
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('افتح اركيد').setEmoji('🕹️').setStyle(ButtonStyle.Link).setURL(`${base}/?t=${encodeURIComponent(token)}`))],

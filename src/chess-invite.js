@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
-import { signToken, arcadeBase } from './arcade-auth.js';
+import { signToken, arcadeBase, avatarPath } from './arcade-auth.js';
 
 const byHost = new Map(); // hostId -> [وقت]
 const byTarget = new Map(); // targetId -> وقت آخر دعوة
@@ -30,7 +30,7 @@ export function makeArcadeBridge(client) {
     if (!base) return { error: 'الموقع مو جاهز' };
     const now = Date.now();
     const hist = (byHost.get(hostId) ?? []).filter((t) => now - t < 3600_000);
-    if (hist.length >= 8) return { error: 'كثرت الدعوات، جرب بعد شوي ⏳' };
+    if (hist.length >= 30) return { error: 'كثرت الدعوات، جرب بعد شوي ⏳' };
 
     const guild = await getGuild(guildId);
     if (!guild) return { error: 'ما لقيت السيرفر' };
@@ -44,13 +44,14 @@ export function makeArcadeBridge(client) {
     }
     if (!m || m.user.bot) return { error: 'ما لقيت هالشخص في السيرفر 🤔' };
     if (m.id === hostId) return { error: 'هذا أنت 😄' };
-    if (now - (byTarget.get(m.id) ?? 0) < 5 * 60_000) return { error: 'سبق ودعيته قبل شوي، انتظر شوي' };
+    if (now - (byTarget.get(m.id) ?? 0) < 6_000) return { error: 'انتظر 6 ثواني وادعُه مرة ثانية ⏳' };
 
-    const url = `${base}/chess?r=${roomId}&t=${encodeURIComponent(signToken({ u: m.id, n: m.displayName, g: guildId }, 24 * 3600_000))}`;
+    const url = `${base}/chess?r=${roomId}&t=${encodeURIComponent(signToken({ u: m.id, n: m.displayName, g: guildId, a: avatarPath(m.displayAvatarURL({ extension: 'png', size: 64 })) }, 24 * 3600_000))}`;
     try {
       await m.send({
-        embeds: [new EmbedBuilder().setColor(0x3b82f6).setTitle('♟️ دعوة للعب شطرنج').setDescription(`**${hostName}** دعاك للعب شطرنج في **${guild.name}** 🍪\nاضغط الزر وادخل الغرفة.`)],
-        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('ادخل الغرفة').setEmoji('♟️').setStyle(ButtonStyle.Link).setURL(url))],
+        content: `♟️ <@${m.id}> — <@${hostId}> دعاك للعب شطرنج!`,
+        embeds: [new EmbedBuilder().setColor(0x3b82f6).setTitle('♟️ دعوة للعب شطرنج').setDescription(`<@${hostId}> دعاك للعب شطرنج في **${guild.name}** 🍪\nاضغط الزر وتدخل الغرفة على طول.`)],
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('العب الآن').setEmoji('♟️').setStyle(ButtonStyle.Link).setURL(url))],
       });
     } catch {
       return { error: `ما قدرت أراسل ${m.displayName} (الخاص مقفل عنده). أرسل له رابط الغرفة بنفسك.` };
