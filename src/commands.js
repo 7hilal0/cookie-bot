@@ -51,8 +51,9 @@ export const commands = [
         .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج بالضبط').setRequired(true))
     ),
   new SlashCommandBuilder()
-    .setName('حذف').setDescription('🛡️ احذف عدداً من الرسائل في هذي القناة (للإدارة)').setDMPermission(false)
-    .addIntegerOption((o) => o.setName('العدد').setDescription('من 1 إلى 100').setRequired(true).setMinValue(1).setMaxValue(100)),
+    .setName('حذف').setDescription('🛡️ احذف رسائل من هذي القناة (للإدارة)').setDMPermission(false)
+    .addIntegerOption((o) => o.setName('العدد').setDescription('كم رسالة تحذف (بدون حد)').setMinValue(1))
+    .addBooleanOption((o) => o.setName('الكل').setDescription('احذف كل رسائل القناة')),
   new SlashCommandBuilder().setName('مساعدة').setDescription('قائمة الأوامر'),
   new SlashCommandBuilder().setName('العاب').setDescription('لوحة الألعاب: اختر لعبتك بالأزرار 🎮').setDMPermission(false),
   new SlashCommandBuilder().setName('ping').setDescription('اختبار سرعة البوت'),
