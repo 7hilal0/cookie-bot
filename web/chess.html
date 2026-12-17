@@ -60,6 +60,13 @@
   .msg { margin-top: 8px; font-size: 14px; min-height: 18px; color: #a9bbdc; }
   .msg.err { color: #ff8e8e; } .msg.ok { color: #7be0a0; }
   .roombox { width: min(96vw, 560px); margin: 12px auto; }
+  .mlist { max-height: 270px; overflow: auto; margin-top: 8px; border-radius: 12px; background: rgba(255,255,255,.05); }
+  .mrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .mrow:last-child { border-bottom: 0; }
+  .mrow img { width: 36px; height: 36px; border-radius: 50%; background: #1d2a4a; flex: none; }
+  .mrow span { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mrow button { padding: 6px 14px; flex: none; }
+  .mrow button:disabled { opacity: .7; cursor: default; }
   [hidden] { display: none !important; }
   .hint { text-align: center; color: #7f93bb; font-size: 13px; margin-top: 14px; }
 </style>
@@ -109,8 +116,9 @@
       <p>شارك الرابط مع صديقك:</p>
       <div class="row"><input type="text" id="roomLink" readonly dir="ltr"><button id="copy">نسخ</button></div>
       <div id="inviteBox" hidden>
-        <p style="margin-top:12px">أو ادعُ صديقك من السيرفر (توصله رسالة في الخاص):</p>
-        <div class="row"><input type="text" id="inviteName" maxlength="32" placeholder="يوزر صديقك في ديسكورد"><button id="inviteBtn" class="primary">ادعُ 📩</button></div>
+        <p style="margin-top:12px">أو اختر صديقك من السيرفر وتوصله دعوة في الخاص:</p>
+        <input type="text" id="memberSearch" placeholder="ابحث بالاسم…" style="width:100%">
+        <div class="mlist" id="memberList"></div>
       </div>
       <div class="msg" id="roomMsg"></div>
     </div>
@@ -233,7 +241,7 @@
     history.pushState(null, '', '/chess?r=' + id); // أمان: التحديث يرجّعك لنفس الغرفة
     $('undo').hidden = true; $('resign').hidden = true; $('again').hidden = true; $('hint').hidden = false;
     $('roomCode').textContent = id; $('roomLink').value = location.origin + '/chess?r=' + id;
-    $('inviteBox').hidden = !me; msg($('roomMsg'), '');
+    $('inviteBox').hidden = !me; msg($('roomMsg'), ''); invited = new Set(); $('memberSearch').value = ''; if (me) { if (members) renderMembers(); else loadMembers(); }
     show('game');
     es = new EventSource('/api/room/' + id + '/events' + (seat ? '?seat=' + seat : ''));
     es.onmessage = (e) => { snap = JSON.parse(e.data); onSnap(); };
@@ -374,13 +382,40 @@
     try { await navigator.clipboard.writeText($('roomLink').value); msg($('roomMsg'), 'تم نسخ الرابط ✅', 'ok'); }
     catch (e) { $('roomLink').select(); msg($('roomMsg'), 'حدد الرابط وانسخه', ''); }
   };
-  $('inviteBtn').onclick = async () => {
-    const q = $('inviteName').value.trim(); if (!q) return;
-    msg($('roomMsg'), 'جارٍ إرسال الدعوة…');
-    const r = await api('/' + roomId + '/invite', { seat, t: authToken, query: q });
-    if (r.ok) { msg($('roomMsg'), 'أرسلت دعوة لـ ' + r.j.name + ' في الخاص ✅', 'ok'); $('inviteName').value = ''; }
-    else msg($('roomMsg'), r.j.error || 'تعذر إرسال الدعوة', 'err');
-  };
+  // ===== قائمة الأصدقاء (من أعضاء السيرفر عبر البوت) =====
+  let members = null, invited = new Set();
+  async function loadMembers() {
+    if (!me) return;
+    $('memberList').textContent = 'جارٍ تحميل الأعضاء…';
+    try {
+      const r = await fetch('/api/members?t=' + encodeURIComponent(authToken));
+      const j = await r.json();
+      if (!r.ok) { $('memberList').textContent = j.error || 'تعذر تحميل الأعضاء'; return; }
+      members = j.members; renderMembers();
+    } catch (e) { $('memberList').textContent = 'تعذر تحميل الأعضاء'; }
+  }
+  function renderMembers() {
+    const box = $('memberList'), q = $('memberSearch').value.trim().toLowerCase();
+    box.innerHTML = '';
+    const list = (members || []).filter((m) => !q || m.n.toLowerCase().includes(q));
+    if (!list.length) { box.textContent = 'ما لقيت أحد'; return; }
+    for (const m of list) {
+      const row = document.createElement('div'); row.className = 'mrow';
+      const img = document.createElement('img'); img.src = m.a; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.loading = 'lazy';
+      const name = document.createElement('span'); name.textContent = m.n;
+      const bt = document.createElement('button'); bt.className = 'primary';
+      const done = invited.has(m.id); bt.textContent = done ? '✅ أُرسلت' : 'ادعُ 📩'; bt.disabled = done;
+      bt.onclick = () => inviteMember(m, bt);
+      row.append(img, name, bt); box.appendChild(row);
+    }
+  }
+  async function inviteMember(m, bt) {
+    bt.disabled = true; bt.textContent = '…'; msg($('roomMsg'), '');
+    const r = await api('/' + roomId + '/invite', { seat, t: authToken, uid: m.id });
+    if (r.ok) { invited.add(m.id); bt.textContent = '✅ أُرسلت'; msg($('roomMsg'), 'أرسلت دعوة لـ ' + r.j.name + ' في الخاص ✅', 'ok'); }
+    else { bt.disabled = false; bt.textContent = 'ادعُ 📩'; msg($('roomMsg'), r.j.error || 'تعذر إرسال الدعوة', 'err'); }
+  }
+  $('memberSearch').oninput = renderMembers;
 
   // دخول مباشر برابط غرفة
   const r0 = new URLSearchParams(location.search).get('r');

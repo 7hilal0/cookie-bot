@@ -5,21 +5,44 @@ const byHost = new Map(); // hostId -> [وقت]
 const byTarget = new Map(); // targetId -> وقت آخر دعوة
 
 // دعوة عضو من السيرفر: رسالة في الخاص برابط الغرفة (مع توكن باسمه)
-export function makeInviter(client) {
-  return async function invite({ guildId, hostId, hostName, query, roomId }) {
+const memberCache = new Map(); // guildId -> { at, list }
+
+// جسر بين الموقع والبوت: قائمة أعضاء السيرفر + إرسال الدعوات في الخاص
+export function makeArcadeBridge(client) {
+  const getGuild = async (guildId) => client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+
+  async function members(guildId) {
+    const hit = memberCache.get(guildId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.list;
+    const guild = await getGuild(guildId);
+    if (!guild) return [];
+    const all = await guild.members.fetch().catch(() => guild.members.cache);
+    const list = [...all.values()]
+      .filter((m) => !m.user.bot)
+      .map((m) => ({ id: m.id, n: m.displayName, a: m.displayAvatarURL({ extension: 'png', size: 64 }) }))
+      .sort((a, b) => a.n.localeCompare(b.n, 'ar'));
+    memberCache.set(guildId, { at: Date.now(), list });
+    return list;
+  }
+
+  async function invite({ guildId, hostId, hostName, query, uid, roomId }) {
     const base = arcadeBase();
     if (!base) return { error: 'الموقع مو جاهز' };
     const now = Date.now();
     const hist = (byHost.get(hostId) ?? []).filter((t) => now - t < 3600_000);
     if (hist.length >= 8) return { error: 'كثرت الدعوات، جرب بعد شوي ⏳' };
 
-    const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+    const guild = await getGuild(guildId);
     if (!guild) return { error: 'ما لقيت السيرفر' };
-    const q = query.replace(/^@/, '').toLowerCase();
-    const found = await guild.members.search({ query: q, limit: 10 }).catch(() => null);
-    const people = found ? [...found.values()].filter((m) => !m.user.bot) : [];
-    const m = people.find((x) => x.user.username.toLowerCase() === q || x.displayName.toLowerCase() === q) ?? people[0];
-    if (!m) return { error: 'ما لقيت هالشخص في السيرفر 🤔' };
+    let m = null;
+    if (uid) m = await guild.members.fetch(String(uid)).catch(() => null);
+    else {
+      const q = String(query ?? '').replace(/^@/, '').toLowerCase();
+      const found = await guild.members.search({ query: q, limit: 10 }).catch(() => null);
+      const people = found ? [...found.values()].filter((x) => !x.user.bot) : [];
+      m = people.find((x) => x.user.username.toLowerCase() === q || x.displayName.toLowerCase() === q) ?? people[0] ?? null;
+    }
+    if (!m || m.user.bot) return { error: 'ما لقيت هالشخص في السيرفر 🤔' };
     if (m.id === hostId) return { error: 'هذا أنت 😄' };
     if (now - (byTarget.get(m.id) ?? 0) < 5 * 60_000) return { error: 'سبق ودعيته قبل شوي، انتظر شوي' };
 
@@ -34,5 +57,7 @@ export function makeInviter(client) {
     }
     hist.push(now); byHost.set(hostId, hist); byTarget.set(m.id, now);
     return { ok: true, name: m.displayName };
-  };
+  }
+
+  return { invite, members };
 }

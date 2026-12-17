@@ -9,7 +9,7 @@ import { handleEconomyInteraction } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
 import { startWeb } from './web.js';
-import { makeInviter } from './chess-invite.js';
+import { makeArcadeBridge } from './chess-invite.js';
 import { handleMemberAdd, handleWelcomeInteraction } from './welcome.js';
 import { handleModeration } from './moderation.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
@@ -200,5 +200,5 @@ function withGif({ text, gif }, allowedMentions) {
   return { content: text || undefined, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)], allowedMentions };
 }
 
-startWeb({ invite: makeInviter(client) });
+startWeb(makeArcadeBridge(client));
 client.login(process.env.DISCORD_TOKEN);

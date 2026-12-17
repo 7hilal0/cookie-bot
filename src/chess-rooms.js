@@ -81,6 +81,14 @@ export async function handleApi(req, res, ctx = {}) {
   const url = new URL(req.url, 'http://x');
   const parts = url.pathname.split('/').filter(Boolean); // api room :id action
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  // قائمة أعضاء السيرفر (لأصحاب التوكن فقط)
+  if (parts[1] === 'members' && req.method === 'GET') {
+    const tok = verifyToken(url.searchParams.get('t'));
+    if (!tok || !ctx.members) return json(res, 403, { error: 'لازم تفتح اركيد من لوحة الألعاب في ديسكورد' });
+    if (limited('m:' + ip, 60)) return json(res, 429, { error: 'كثرت الطلبات' });
+    const list = (await ctx.members(tok.g)).filter((m) => m.id !== tok.u);
+    return json(res, 200, { members: list });
+  }
   if (parts[1] !== 'room') return json(res, 404, { error: 'not found' });
 
   // ===== إنشاء غرفة =====
@@ -177,11 +185,12 @@ export async function handleApi(req, res, ctx = {}) {
     const me = room.seats.w?.seat === b.seat ? room.seats.w : room.seats.b;
     if (!tok || me?.uid !== tok.u || !ctx.invite) return json(res, 403, { error: 'لازم تفتح اركيد من لوحة الألعاب في ديسكورد عشان تدعو أحد' });
     if (room.seats.w && room.seats.b) return json(res, 409, { error: 'الغرفة ممتلئة' });
-    if (room.invites >= 6) return json(res, 429, { error: 'وصلت الحد الأقصى للدعوات في هذي الغرفة' });
+    if (room.invites >= 10) return json(res, 429, { error: 'وصلت الحد الأقصى للدعوات في هذي الغرفة' });
+    const uid = /^\d{5,25}$/.test(String(b.uid ?? '')) ? String(b.uid) : null;
     const query = cleanName(b.query);
-    if (!query) return json(res, 400, { error: 'اكتب يوزر صديقك' });
+    if (!uid && !query) return json(res, 400, { error: 'اختر صديقك من القائمة' });
     room.invites++;
-    const r = await ctx.invite({ guildId: tok.g, hostId: tok.u, hostName: tok.n, query, roomId: room.id });
+    const r = await ctx.invite({ guildId: tok.g, hostId: tok.u, hostName: tok.n, query, uid, roomId: room.id });
     return json(res, r.ok ? 200 : 400, r);
   }
 
