@@ -53,7 +53,7 @@ function ui(sid, s) {
         'ملاحظة: اسمك يظهر له دائماً.'
     )
     .addFields(
-      { name: '👤 المستلم', value: s.toId ? `<@${s.toId}>` : 'لم يُحدد بعد', inline: true },
+      { name: '👤 المستلم', value: s.toId ? `✅ **${s.toName ?? 'تم الاختيار'}**` : 'لم يُحدد بعد', inline: true },
       { name: '✉️ الرسالة', value: s.text ? `✅ مكتوبة (${s.text.length} حرف)` : 'لم تُكتب بعد', inline: true }
     );
   if (s.warn) embed.setFooter({ text: s.warn });
@@ -161,7 +161,10 @@ async function resolveUser(client, raw, guild, askerId) {
 function applyTarget(s, ownerId, user) {
   if (user.bot) s.warn = 'ما يمكن الهمس للبوتات 🤖';
   else if (user.id === ownerId) s.warn = 'ما يمكنك الهمس لنفسك 😄';
-  else s.toId = user.id;
+  else {
+    s.toId = user.id;
+    s.toName = `${user.displayName ?? user.username} (@${user.username})`;
+  }
 }
 
 const replyRow = (fromId) =>
@@ -188,6 +191,7 @@ export async function handleWhisperInteraction(i) {
   try {
     if (i.isChatInputCommand()) {
       if (i.commandName === 'همس') {
+        console.log(`[whisper] ${i.user.username} -> /همس ${i.guildId ? 'server' : 'dm'}`);
         const sid = newSession(i.user.id, false);
         const s = sessions.get(sid);
         const query = i.options.getString('اليوزر');
@@ -215,6 +219,7 @@ export async function handleWhisperInteraction(i) {
 
     const [kind, a, b] = (i.customId ?? '').split(':');
     if (!kind?.startsWith('wh_')) return false;
+    console.log(`[whisper] ${i.user.username} -> ${kind}${a && kind === 'wh_ui' ? ':' + a : ''}`);
 
     // ===== الواجهة =====
     if (kind === 'wh_ui' || kind === 'wh_uimodal' || kind === 'wh_usermodal') {
