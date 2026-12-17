@@ -3,6 +3,7 @@ import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import { commands } from './commands.js';
 import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { handleVoiceCommand, restoreVoice } from './voice.js';
+import { setupCsEmoji } from './cs-emoji.js';
 import { handleEconomyInteraction } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
@@ -67,6 +68,7 @@ client.once(Events.ClientReady, async (c) => {
     // تسجيل أوامر / تلقائياً عند كل تشغيل
     await c.application.commands.set(commands);
     console.log(`تم تسجيل ${commands.length} أوامر ✅`);
+    await setupCsEmoji(c);
     await restoreVoice(c);
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);

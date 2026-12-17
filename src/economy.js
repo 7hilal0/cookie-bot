@@ -5,6 +5,8 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
+import { csEmoji } from './cs-emoji.js';
+import { renderTop } from './toppic.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -27,7 +29,7 @@ function save() {
 const G = (gid) =>
   (db.guilds[gid] ??= { users: {}, shop: [], top: { rich: { roleId: null, holder: null }, gamer: { roleId: null, holder: null } } });
 const U = (g, uid) => (g.users[uid] ??= { coins: 0, wins: 0, lastDaily: 0, items: [] });
-export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} 🍪`;
+export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;
 
 // ===== رتب التوب (تنتقل لمن يتفوق) =====
 const TOP = {
@@ -98,7 +100,7 @@ async function nameOf(guild, id) {
   return m?.displayName ?? `<@${id}>`;
 }
 
-async function topEmbed(guild, kind) {
+async function topMessage(guild, kind) {
   const g = G(guild.id);
   const t = TOP[kind];
   const rows = Object.entries(g.users)
@@ -106,17 +108,22 @@ async function topEmbed(guild, kind) {
     .filter(([, v]) => v > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10);
-  const medals = ['🥇', '🥈', '🥉'];
-  const lines = await Promise.all(
-    rows.map(async ([id, v], idx) => `${medals[idx] ?? `**${idx + 1}.**`} ${await nameOf(guild, id)} — ${kind === 'rich' ? fmt(v) : `${v} فوز`}`)
+  const data = await Promise.all(
+    rows.map(async ([id, v]) => {
+      const m = guild.members.cache.get(id) ?? (await guild.members.fetch(id).catch(() => null));
+      return { name: m?.displayName ?? 'مجهول', avatarUrl: (m?.displayAvatarURL?.({ extension: 'png', size: 128 })) ?? null, value: v };
+    })
   );
-  const e = new EmbedBuilder()
-    .setColor(t.color)
-    .setTitle(kind === 'rich' ? '👑 الأغنياء' : '🏆 أبطال الألعاب')
-    .setDescription(lines.join('\n') || 'ما أحد هنا بعد! ابدأوا اللعب والكسب 🍪');
-  if (g.top[kind].failed) e.setFooter({ text: '⚠️ ما قدرت أعطي الرتبة: أعطني صلاحية Manage Roles وارفع رتبتي فوقها' });
-  else e.setFooter({ text: `صاحب الرتبة ${t.label} ينتقل لمن يتفوق عليه` });
-  return e;
+  const png = await renderTop({
+    title: kind === 'rich' ? 'توب الأغنياء' : 'توب الأبطال',
+    unit: kind === 'rich' ? CUR_SHORT : 'فوز',
+    accent: kind === 'rich' ? '#f1c40f' : '#e67e22',
+    rows: data,
+  });
+  const text = g.top[kind].failed
+    ? '⚠️ ما قدرت أعطي الرتبة: أعطني صلاحية Manage Roles وارفع رتبتي فوقها'
+    : `صاحب الرتبة ${t.label} ينتقل لمن يتفوق عليه`;
+  return { content: text, embeds: [], files: [{ attachment: png, name: 'top.png' }], attachments: [] };
 }
 
 const topRow = (active) =>
@@ -190,7 +197,7 @@ export async function handleEconomyInteraction(i) {
       if (cmd === 'متجر') return void (await i.reply(shopView(i.guild)));
 
       if (cmd === 'توب') {
-        return void (await i.reply({ embeds: [await topEmbed(i.guild, 'rich')], components: [topRow('rich')] }));
+        return void ((await i.deferReply(), await i.editReply({ ...(await topMessage(i.guild, 'rich')), components: [topRow('rich')] })));
       }
 
       // ---- أوامر الأدمن ----
@@ -236,7 +243,7 @@ export async function handleEconomyInteraction(i) {
     if (!kind?.startsWith('eco_')) return false;
 
     if (kind === 'eco_top') {
-      return void (await i.update({ embeds: [await topEmbed(i.guild, arg)], components: [topRow(arg)] }));
+      return void ((await i.deferUpdate(), await i.editReply({ ...(await topMessage(i.guild, arg)), components: [topRow(arg)] })));
     }
 
     if (kind === 'eco_buy') {
