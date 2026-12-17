@@ -178,7 +178,7 @@ client.on(Events.MessageCreate, async (m) => {
 // الرد مع GIF (إن وُجد) كصورة متحركة داخل إطار صغير
 function withGif({ text, gif }) {
   if (!gif) return { content: text };
-  return { content: text, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)] };
+  return { content: text || undefined, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)] };
 }
 
 client.login(process.env.DISCORD_TOKEN);

@@ -116,11 +116,11 @@ const OUTPUT_FORMAT = `
 - لا تضع في reply أي ذكر للـ JSON أو للمزاج أو للذاكرة.`;
 
 const GIF_RULE = `
-- gif: صورة متحركة تمثّل ما تفعله أنت الآن: كلمات بحث قصيرة بالإنجليزية (مثل "anime dance" أو "anime hug" أو "facepalm")، أو null.
-  الـ GIF هو فعلك أنت، وليس شيئاً ترسله: إذا طلب منك أحد فعلاً (ارقص، اضحك، ابكِ، احضن فلان، اضرب فلان، طبطب، صفّق، نم، اركض، غنِّ...) فنفّذه:
-  اكتب reply كوصف للفعل بصيغة الغائب بين نجمتين مع إيموجي، مثل: "*يرقص بحماس* 💃" أو "*يحضن سارة بقوة* 🤗" أو "*يضرب أحمد على رأسه بخفة* 😤"، ويجوز أن تضيف بعدها جملة قصيرة بكلامك.
-  ولا تقل أبداً "هذا GIF" أو "تفضل صورة". وإن كان الفعل على شخص فاذكر اسمه كما ورد في الرسالة.
-  وفي غير الطلبات استخدم GIF باعتدال حين يعبّر عن ردة فعلك (ضحك، فرح، صدمة، زعل، ترحيب)، وليس في كل رد.`;
+- gif: صورة متحركة تمثّل فعلك أو ردة فعلك الآن: كلمات بحث قصيرة بالإنجليزية (مثل "anime dance" أو "anime hug")، أو null.
+  إذا طلب منك أحد فعلاً (ارقص، اضحك، ابكِ، احضن فلان، اضرب فلان، طبطب، صفّق، نم، اركض، غنِّ...) فنفّذه بالـ GIF فقط:
+  اجعل reply = null واكتب في gif كلمات بحث الحركة. لا تكتب أي وصف للفعل ولا أي نص معه، فالـ GIF هو الرد كله.
+  لا تقل أبداً "هذا GIF" أو "تفضل صورة".
+  وفي غير الطلبات استخدم GIF باعتدال حين يعبّر عن ردة فعلك (ضحك، فرح، صدمة، زعل، ترحيب)، مع reply عادي، وليس في كل رد.`;
 
 const MOM_LEARN = (canAsk) => `
 
@@ -205,11 +205,13 @@ export async function chat(channelId, user, text) {
   }
 
   // الأب والأم والعمة دائماً يُرد عليهم
-  if (!out.reply && user.role !== 'user') out.reply = '🤍';
+  if (!out.reply && user.role !== 'user' && !out.gif) out.reply = '🤍';
 
-  msgs.push({ role: 'assistant', text: out.reply ?? '(سكتّ ولم أرد)' });
+  msgs.push({ role: 'assistant', text: out.reply ?? (out.gif ? '(أرسلت GIF)' : '(سكتّ ولم أرد)') });
   history.set(channelId, msgs);
-  if (!out.reply) return null;
-  const gifQuery = out.gif ?? actionGif(text);
-  return { text: out.reply.slice(0, 1900), gif: gifEnabled() ? await searchGif(gifQuery) : null };
+  const actionReq = actionGif(text) !== null; // طلب حركة: الـ GIF هو الرد كله
+  const gif = gifEnabled() ? await searchGif(out.gif ?? actionGif(text)) : null;
+  if (!out.reply && !gif) return null;
+  const keepText = out.reply && !(actionReq && gif);
+  return { text: keepText ? out.reply.slice(0, 1900) : '', gif };
 }
