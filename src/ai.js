@@ -181,7 +181,7 @@ export async function chat(channelId, user, text) {
   while (msgs.length && msgs[0].role !== 'user') msgs.shift(); // لازم تبدأ برسالة مستخدم
 
   const who =
-    user.role === 'dad' || user.role === 'mom' || user.role === 'aunt'
+    user.role === 'dad' || user.role === 'mom' || user.role === 'aunt' || user.role === 'brother'
       ? `الشخص الذي يكلمك الآن هو ${user.name}. لا تزعل منه أبداً ورد عليه دائماً بحب.`
       : `الشخص الذي يكلمك الآن: ${user.name}. مزاجك تجاهه: ${moodText(profile.affinity)}.`;
   if (user.role === 'mom') momSample(text);

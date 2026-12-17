@@ -16,10 +16,12 @@ import { addKnowledge, allKnowledge } from './knowledge.js';
 const DAD_USERNAMES = new Set(['0deko9']);
 const MOM_USERNAMES = new Set(['nino_aroi3a']);
 // عمته رورو: أسماء حسابها تُوضع في متغير AUNT_USERNAMES (مفصولة بفاصلة)
+// أخوه الكبير قوست
+const BROTHER_USERNAMES = new Set(['xbghost1']);
 const AUNT_USERNAMES = new Set((process.env.AUNT_USERNAMES ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 const identify = (u) => {
-  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : AUNT_USERNAMES.has(u.username) ? 'aunt' : 'user';
-  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : role === 'aunt' ? 'عمتي رورو' : u.displayName;
+  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : AUNT_USERNAMES.has(u.username) ? 'aunt' : BROTHER_USERNAMES.has(u.username) ? 'brother' : 'user';
+  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : role === 'aunt' ? 'عمتي رورو' : role === 'brother' ? 'أخوي الكبير قوست' : u.displayName;
   return { id: u.id, username: u.username, name, role };
 };
 
