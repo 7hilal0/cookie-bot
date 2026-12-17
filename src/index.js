@@ -11,6 +11,7 @@ import { handleHelp } from './help.js';
 import { handleModeration } from './moderation.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
+import { prepareMentions } from './mentions.js';
 
 // مستخدمون مميزون (حسب اسم الحساب في ديسكورد)
 const DAD_USERNAMES = new Set(['0deko9']);
@@ -109,7 +110,9 @@ client.on(Events.InteractionCreate, async (i) => {
       if (rateLimited(i.user.id)) return i.reply({ content: 'على رسلك! انتظر دقيقة ⏳', ephemeral: true });
       await i.deferReply();
       const reply = await chat(i.channelId, identify(i.user), i.options.getString('message'));
-      return i.editReply(reply ? withGif(reply) : '😒');
+      if (!reply) return i.editReply('😒');
+      const pm = prepareMentions(reply, isDad(i.user), i.guild);
+      return i.editReply(withGif(pm.reply, pm.allowed));
     }
   } catch (err) {
     console.error(err);
@@ -156,12 +159,15 @@ client.on(Events.MessageCreate, async (m) => {
   // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.
   if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) return;
   // نشيل منشن البوت، ومنشن الباقين نخليه اسماً (عشان الأفعال: احضن فلان)
+  const known = new Map(); // من منشنهم في رسالته (للأب)
   const text = m.content
     .replace(new RegExp(`<@!?${client.user.id}>`, 'g'), '')
     .replace(/<@!?(\d+)>/g, (_, id) => {
       const mem = m.guild?.members.cache.get(id);
       const u = m.mentions.users.get(id);
-      return '@' + (mem?.displayName ?? u?.displayName ?? u?.username ?? 'شخص');
+      const nm = mem?.displayName ?? u?.displayName ?? u?.username ?? 'شخص';
+      known.set(nm.toLowerCase(), id);
+      return '@' + nm;
     })
     .trim();
   if (!text) return m.reply('هلا! 👋');
@@ -169,7 +175,10 @@ client.on(Events.MessageCreate, async (m) => {
   try {
     await m.channel.sendTyping();
     const reply = await chat(m.channelId, identify(m.author), text);
-    if (reply) m.reply(withGif(reply));
+    if (reply) {
+      const pm = prepareMentions(reply, isDad(m.author), m.guild, known);
+      m.reply(withGif(pm.reply, pm.allowed));
+    }
     else m.react('😒').catch(() => {}); // زعلان ولا يرد
   } catch (err) {
     console.error(err);
@@ -178,9 +187,9 @@ client.on(Events.MessageCreate, async (m) => {
 });
 
 // الرد مع GIF (إن وُجد) كصورة متحركة داخل إطار صغير
-function withGif({ text, gif }) {
-  if (!gif) return { content: text };
-  return { content: text || undefined, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)] };
+function withGif({ text, gif }, allowedMentions) {
+  if (!gif) return { content: text, allowedMentions };
+  return { content: text || undefined, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)], allowedMentions };
 }
 
 client.login(process.env.DISCORD_TOKEN);
