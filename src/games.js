@@ -237,23 +237,53 @@ const guessBtn = () =>
     new ButtonBuilder().setCustomId('gm_guessbtn').setLabel('خمّن').setEmoji('🔢').setStyle(ButtonStyle.Success)
   );
 
+// لوحة واحدة للعبة في القناة تتحدّث مع كل تخمين بدل رسائل كثيرة
+function guessBoard(g, done = false) {
+  const hist = g.log.slice(-6).map((l) => `${l.hint} **${l.n}** — ${l.name}`).join('\n') || '_لا تخمينات بعد_';
+  const e = new EmbedBuilder()
+    .setColor(done ? 0x2ecc71 : 0x5865f2)
+    .setTitle('🔢 خمّن الرقم')
+    .setDescription(
+      done
+        ? `🎯 **${g.winner}** خمّن الرقم **${g.secret}** صح بعد ${g.tries} محاولات! 🎉${g.extra ?? ''}`
+        : `الرقم السري بين **${g.lo}** و **${g.hi}**\nاضغط **خمّن** واكتب رقمك — أي أحد يقدر يشارك`
+    )
+    .addFields({ name: `آخر التخمينات (${g.tries})`, value: hist })
+    .setFooter({ text: `الجائزة ${REWARD.guess} Cs • تنتهي بعد 10 دقائق بدون تخمين` });
+  return { content: '', embeds: [e], components: done ? [] : [guessBtn()], allowedMentions: { parse: [] } };
+}
+
 async function doGuess(i, n) {
   let g = guessGames.get(i.channelId);
   if (!g || Date.now() - g.at > TTL) {
-    g = { secret: 1 + Math.floor(Math.random() * 100), at: Date.now(), tries: 0 };
+    g = { secret: 1 + Math.floor(Math.random() * 100), at: Date.now(), tries: 0, lo: 1, hi: 100, log: [], msgId: null };
     guessGames.set(i.channelId, g);
   }
   g.tries++;
   g.at = Date.now();
+  const name = i.member?.displayName ?? i.user.username;
+  let done = false;
   if (n === g.secret) {
+    done = true;
     guessGames.delete(i.channelId);
-    const extra = await reward(i, i.user.id, REWARD.guess);
-    return i.reply({ content: `🎯 <@${i.user.id}> خمّن الرقم **${n}** صح بعد ${g.tries} محاولات! 🎉${extra}`, allowedMentions: { parse: [] } });
+    g.winner = name;
+    g.log.push({ hint: '🎯', n, name });
+    g.extra = await reward(i, i.user.id, REWARD.guess);
+  } else {
+    if (n < g.secret) g.lo = Math.max(g.lo, n + 1);
+    else g.hi = Math.min(g.hi, n - 1);
+    g.log.push({ hint: n < g.secret ? '🔼 أكبر من' : '🔽 أصغر من', n, name });
   }
-  return i.reply({
-    content: `${n < g.secret ? '🔼 أكبر' : '🔽 أصغر'} من **${n}** — (رقم بين 1 و100، المحاولة ${g.tries})`,
-    components: [guessBtn()],
-  });
+  const view = guessBoard(g, done);
+  // التخمين من زر اللوحة الحالية: نعدّل نفس الرسالة
+  if (g.msgId && i.message?.id === g.msgId) return i.update(view);
+  // غير ذلك: نرسل لوحة جديدة ونحذف القديمة
+  const oldId = g.msgId;
+  const msg = await i.reply({ ...view, withResponse: true }).then((r) => r.resource?.message ?? null);
+  g.msgId = msg?.id ?? null;
+  if (oldId) (await chanOf(i)).messages.delete(oldId).catch(() => {});
+  // لوحة قديمة ضُغط منها الزر: نحذفها كمان
+  if (i.message && i.message.id !== oldId && i.message.components?.[0]?.components?.[0]?.customId === 'gm_guessbtn') i.message.delete().catch(() => {});
 }
 
 const chanOf = async (i) => i.channel ?? (await i.client.channels.fetch(i.channelId));
