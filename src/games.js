@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
-  ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder,
+  ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, ThumbnailBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { awardWin, fmt } from './economy.js';
@@ -133,14 +133,18 @@ const GAMES = {
   ttt: 'إكس أو',
 };
 
-function panel(ownerId) {
+function panel(ownerId, name, avatarUrl) {
   const item = (emoji, name, desc, reward, id, style) =>
     new SectionBuilder()
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${emoji} ${name}\n${desc}\n-# 🎁 ${reward}`))
       .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_menu:${id}:${ownerId}`).setLabel('العب').setStyle(style));
   const container = new ContainerBuilder()
     .setAccentColor(0xe67e22)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent('# 🎮 لوحة الألعاب\nاختر لعبة وابدأ، والفوز يعطيك كوكز 🍪'))
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${name}\n🎮 لوحة الألعاب — اختر لعبة وابدأ، والفوز يعطيك كوكز 🍪`))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl))
+    )
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs`, 'rps', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
@@ -388,7 +392,11 @@ export async function handleGamesInteraction(i) {
     if (i.isChatInputCommand()) {
       if (i.commandName !== 'العاب') return false;
       if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
-      await i.reply(panel(i.user.id));
+      await i.reply(panel(
+        i.user.id,
+        i.member?.displayName ?? i.user.displayName ?? i.user.username,
+        (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 })
+      ));
       return true;
     }
 
