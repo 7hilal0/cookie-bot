@@ -119,7 +119,7 @@ const QUIZ = [
 
 // ===================== الحالات في الذاكرة =====================
 const games = new Map(); // id -> { type, ... }
-const guessGames = new Map(); // channelId -> { secret, at, tries }
+
 const TTL = 10 * 60_000;
 function gc() {
   const now = Date.now();
@@ -140,7 +140,7 @@ function panel(ownerId) {
       [
         `✊ **حجرة ورقة مقص** — ضد كوكي أو صديق (${REWARD.rpsBot}-${REWARD.rpsPvp} Cs)`,
         `❌ **إكس أو** — ضد كوكي أو صديق (${REWARD.tttBot}-${REWARD.tttPvp} Cs)`,
-        `🔢 **خمّن الرقم** — رقم سري من 1 إلى 100 للقناة كلها (${REWARD.guess} Cs)`,
+        `🔢 **خمّن الرقم** — فردي (5 محاولات + تلميح) أو جماعي (7 دقائق) — الجائزة ${REWARD.guess} Cs`,
         `🧠 **سؤال** — أول من يجاوب صح يفوز (${REWARD.quiz} Cs)`,
       ].join('\n')
     )
@@ -223,67 +223,160 @@ async function sendQuiz(i, ch) {
   }, 40_000);
 }
 
-const guessModal = () =>
+// ===================== خمّن الرقم: طورين =====================
+const guessGames = new Map(); // channelId -> جماعي
+const soloGames = new Map(); // `${channelId}:${uid}` -> فردي
+const SOLO_MAX = 5, SOLO_TTL = 15 * 60_000;
+const GROUP_MS = 7 * 60_000, GROUP_PER = 2, GROUP_REFILL = 15_000;
+
+const guessModal = (id = 'gm_guessmodal') =>
   new ModalBuilder()
-    .setCustomId('gm_guessmodal')
+    .setCustomId(id)
     .setTitle('خمّن الرقم (1 - 100)')
     .addComponents(
       new ActionRowBuilder().addComponents(
         new TextInputBuilder().setCustomId('num').setLabel('تخمينك').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(3).setRequired(true)
       )
     );
-const guessBtn = () =>
+const guessBtn = (id = 'gm_guessbtn') =>
   new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('gm_guessbtn').setLabel('خمّن').setEmoji('🔢').setStyle(ButtonStyle.Success)
+    new ButtonBuilder().setCustomId(id).setLabel('خمّن').setEmoji('🔢').setStyle(ButtonStyle.Success)
   );
+const modeRow = (owner) =>
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`gm_gmode:solo:${owner}`).setLabel('فردي (5 محاولات)').setEmoji('👤').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`gm_gmode:group:${owner}`).setLabel('جماعي (7 دقائق)').setEmoji('👥').setStyle(ButtonStyle.Success)
+  );
+const ephem = (x) => ({ ...x, flags: MessageFlags.Ephemeral });
+const parseGuess = (i) => {
+  const n = Number(i.fields.getTextInputValue('num').trim());
+  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
+};
+const hintOf = (n, secret) =>
+  `${n < secret ? '🔼 أكبر من' : '🔽 أصغر من'}${Math.abs(n - secret) <= 3 ? ' 🔥 قريب جداً!' : ''}`;
+const narrow = (g, n) => {
+  if (n < g.secret) g.lo = Math.max(g.lo, n + 1);
+  else g.hi = Math.min(g.hi, n - 1);
+};
 
-// لوحة واحدة للعبة في القناة تتحدّث مع كل تخمين بدل رسائل كثيرة
-function guessBoard(g, done = false) {
+// ----- فردي: خاص لصاحبه، 5 محاولات مع تلميح -----
+function soloView(g, uid, state = 'play') {
+  const left = SOLO_MAX - g.tries;
+  const hist = g.log.map((l) => `${l.hint} **${l.n}**`).join('\n') || '_ما خمّنت بعد_';
+  const tip = g.tries >= 3 ? `\n💡 تلميح: الرقم **${g.secret % 2 ? 'فردي' : 'زوجي'}**` : '';
+  const e = new EmbedBuilder()
+    .setColor(state === 'win' ? 0x2ecc71 : state === 'lose' ? 0xe74c3c : 0x5865f2)
+    .setTitle('👤 خمّن الرقم — فردي')
+    .setDescription(
+      state === 'win' ? `🎉 خمّنت الرقم **${g.secret}** صح بعد ${g.tries} محاولات!${g.extra ?? ''}`
+        : state === 'lose' ? `💀 خلصت محاولاتك! الرقم كان **${g.secret}**`
+        : `الرقم السري بين **${g.lo}** و **${g.hi}**\nباقي لك **${left}** من ${SOLO_MAX} محاولات${tip}`
+    )
+    .addFields({ name: 'تخميناتك', value: hist });
+  return { content: '', embeds: [e], components: state === 'play' ? [guessBtn(`gm_solobtn:${uid}`)] : [] };
+}
+
+function soloStart(i) {
+  const k = `${i.channelId}:${i.user.id}`;
+  let g = soloGames.get(k);
+  if (!g || Date.now() - g.at > SOLO_TTL) {
+    g = { secret: 1 + Math.floor(Math.random() * 100), tries: 0, lo: 1, hi: 100, log: [], at: Date.now() };
+    soloGames.set(k, g);
+  }
+  return i.update(soloView(g, i.user.id));
+}
+
+async function doSolo(i, uid, n) {
+  const k = `${i.channelId}:${uid}`;
+  const g = soloGames.get(k);
+  if (!g || Date.now() - g.at > SOLO_TTL) return i.reply(ephem({ content: 'ما عندك لعبة فردية شغالة، افتح /العاب واختر فردي 👤' }));
+  g.tries++;
+  g.at = Date.now();
+  if (n === g.secret) {
+    soloGames.delete(k);
+    g.extra = await reward(i, uid, REWARD.guess);
+    return i.reply(ephem(soloView(g, uid, 'win')));
+  }
+  narrow(g, n);
+  g.log.push({ hint: hintOf(n, g.secret), n });
+  if (g.tries >= SOLO_MAX) {
+    soloGames.delete(k);
+    return i.reply(ephem(soloView(g, uid, 'lose')));
+  }
+  return i.reply(ephem(soloView(g, uid)));
+}
+
+// ----- جماعي: لوحة وحدة في القناة، 7 دقائق، محاولتين لكل شخص تترجع كل 15 ثانية -----
+function groupView(g, done = false) {
   const hist = g.log.slice(-6).map((l) => `${l.hint} **${l.n}** — ${l.name}`).join('\n') || '_لا تخمينات بعد_';
   const e = new EmbedBuilder()
     .setColor(done ? 0x2ecc71 : 0x5865f2)
-    .setTitle('🔢 خمّن الرقم')
+    .setTitle('👥 خمّن الرقم — جماعي')
     .setDescription(
-      done
-        ? `🎯 **${g.winner}** خمّن الرقم **${g.secret}** صح بعد ${g.tries} محاولات! 🎉${g.extra ?? ''}`
-        : `الرقم السري بين **${g.lo}** و **${g.hi}**\nاضغط **خمّن** واكتب رقمك — أي أحد يقدر يشارك`
+      done === 'win' ? `🎯 **${g.winner}** خمّن الرقم **${g.secret}** صح بعد ${g.tries} محاولات! 🎉${g.extra ?? ''}`
+        : done === 'time' ? `⌛ انتهى الوقت! الرقم كان **${g.secret}**`
+        : `الرقم السري بين **${g.lo}** و **${g.hi}**\nكل واحد عنده ${GROUP_PER} محاولات، وترجع محاولة كل 15 ثانية\nتنتهي <t:${Math.floor(g.endAt / 1000)}:R>`
     )
     .addFields({ name: `آخر التخمينات (${g.tries})`, value: hist })
-    .setFooter({ text: `الجائزة ${REWARD.guess} Cs • تنتهي بعد 10 دقائق بدون تخمين` });
-  return { content: '', embeds: [e], components: done ? [] : [guessBtn()], allowedMentions: { parse: [] } };
+    .setFooter({ text: `الجائزة ${REWARD.guess} Cs` });
+  return { content: '', embeds: [e], components: done ? [] : [guessBtn()] };
 }
 
-async function doGuess(i, n) {
-  let g = guessGames.get(i.channelId);
-  if (!g || Date.now() - g.at > TTL) {
-    g = { secret: 1 + Math.floor(Math.random() * 100), at: Date.now(), tries: 0, lo: 1, hi: 100, log: [], msgId: null };
-    guessGames.set(i.channelId, g);
+async function groupStart(i) {
+  const cur = guessGames.get(i.channelId);
+  if (cur && Date.now() < cur.endAt) return i.update({ content: 'فيه لعبة جماعية شغالة في هذي القناة الحين 👥', components: [] });
+  const g = {
+    secret: 1 + Math.floor(Math.random() * 100), lo: 1, hi: 100, log: [], tries: 0,
+    users: new Map(), endAt: Date.now() + GROUP_MS, channel: i.channel, msgId: null, timer: null,
+  };
+  guessGames.set(i.channelId, g);
+  g.timer = setTimeout(() => endGroup(i.channelId, 'time'), GROUP_MS);
+  const msg = await i.channel.send(groupView(g));
+  g.msgId = msg.id;
+  return i.update({ content: 'بدأت اللعبة الجماعية 👥', components: [] });
+}
+
+async function endGroup(cid, why) {
+  const g = guessGames.get(cid);
+  if (!g) return;
+  clearTimeout(g.timer);
+  guessGames.delete(cid);
+  const msg = await g.channel.messages.fetch(g.msgId).catch(() => null);
+  if (msg) await msg.edit(groupView(g, why)).catch(() => {});
+}
+
+async function doGroup(i, n) {
+  const g = guessGames.get(i.channelId);
+  if (!g || Date.now() >= g.endAt) return i.reply(ephem({ content: 'ما فيه لعبة جماعية شغالة، افتح /العاب واختر جماعي 👥' }));
+  const uid = i.user.id, now = Date.now();
+  const u = g.users.get(uid) ?? { tokens: GROUP_PER, last: now };
+  const add = Math.floor((now - u.last) / GROUP_REFILL);
+  if (add > 0) {
+    u.tokens = Math.min(GROUP_PER, u.tokens + add);
+    u.last = u.tokens >= GROUP_PER ? now : u.last + add * GROUP_REFILL;
   }
+  g.users.set(uid, u);
+  if (u.tokens <= 0) {
+    const wait = Math.ceil((u.last + GROUP_REFILL - now) / 1000);
+    return i.reply(ephem({ content: `خلصت محاولاتك ⏳ ترجع محاولة بعد ${wait} ثانية` }));
+  }
+  if (u.tokens === GROUP_PER) u.last = now; // بداية عدّ الاسترجاع
+  u.tokens--;
   g.tries++;
-  g.at = Date.now();
   const name = i.member?.displayName ?? i.user.username;
-  let done = false;
+
   if (n === g.secret) {
-    done = true;
-    guessGames.delete(i.channelId);
     g.winner = name;
     g.log.push({ hint: '🎯', n, name });
-    g.extra = await reward(i, i.user.id, REWARD.guess);
-  } else {
-    if (n < g.secret) g.lo = Math.max(g.lo, n + 1);
-    else g.hi = Math.min(g.hi, n - 1);
-    g.log.push({ hint: n < g.secret ? '🔼 أكبر من' : '🔽 أصغر من', n, name });
+    await i.reply(ephem({ content: '🎉 صح! الجائزة في اللوحة' }));
+    g.extra = await reward(i, uid, REWARD.guess);
+    return endGroup(i.channelId, 'win');
   }
-  const view = guessBoard(g, done);
-  // التخمين من زر اللوحة الحالية: نعدّل نفس الرسالة
-  if (g.msgId && i.message?.id === g.msgId) return i.update(view);
-  // غير ذلك: نرسل لوحة جديدة ونحذف القديمة
-  const oldId = g.msgId;
-  const msg = await i.reply({ ...view, withResponse: true }).then((r) => r.resource?.message ?? null);
-  g.msgId = msg?.id ?? null;
-  if (oldId) (await chanOf(i)).messages.delete(oldId).catch(() => {});
-  // لوحة قديمة ضُغط منها الزر: نحذفها كمان
-  if (i.message && i.message.id !== oldId && i.message.components?.[0]?.components?.[0]?.customId === 'gm_guessbtn') i.message.delete().catch(() => {});
+  narrow(g, n);
+  g.log.push({ hint: hintOf(n, g.secret), n, name });
+  const msg = await g.channel.messages.fetch(g.msgId).catch(() => null);
+  if (msg) await msg.edit(groupView(g)).catch(() => {});
+  return i.reply(ephem({ content: `✅ سجّلت تخمينك **${n}** (باقي لك ${u.tokens} من ${GROUP_PER})` }));
 }
 
 const chanOf = async (i) => i.channel ?? (await i.client.channels.fetch(i.channelId));
@@ -304,6 +397,20 @@ export async function handleGamesInteraction(i) {
 
     // ===== زر تخمين (يستعمله أي أحد في القناة) =====
     if (kind === 'gm_guessbtn') return void (await i.showModal(guessModal()));
+    if (kind === 'gm_gmode') {
+      if (i.user.id !== b) return void (await i.reply(eph('هذي اللوحة مو لك 🔒')));
+      return void (await (a === 'solo' ? soloStart(i) : groupStart(i)));
+    }
+    if (kind === 'gm_solobtn') {
+      if (i.user.id !== a) return void (await i.reply(eph('هذي لعبة ثانية 🔒')));
+      return void (await i.showModal(guessModal(`gm_solomodal:${a}`)));
+    }
+    if (kind === 'gm_solomodal') {
+      if (i.user.id !== a) return void (await i.reply(eph('هذي لعبة ثانية 🔒')));
+      const n = parseGuess(i);
+      if (n === null) return void (await i.reply(eph('اكتب رقماً من 1 إلى 100 🔢')));
+      return void (await doSolo(i, a, n));
+    }
 
     // ===== أزرار اللوحة (لصاحبها فقط) =====
     if (kind === 'gm_menu' || kind === 'gm_cancel') {
@@ -325,15 +432,15 @@ export async function handleGamesInteraction(i) {
         return void (await sendQuiz(i, await chanOf(i)));
       }
       if (a === 'guess') {
-        await i.showModal(guessModal());
+        await i.reply({ content: 'اختار طور اللعب 🔢', components: [modeRow(owner)], flags: MessageFlags.Ephemeral });
         return void (await closePanel());
       }
       return true;
     }
     if (kind === 'gm_guessmodal') {
-      const n = Number(i.fields.getTextInputValue('num').trim());
-      if (!Number.isInteger(n) || n < 1 || n > 100) return void (await i.reply(eph('اكتب رقماً من 1 إلى 100 🔢')));
-      return void (await doGuess(i, n));
+      const n = parseGuess(i);
+      if (n === null) return void (await i.reply(eph('اكتب رقماً من 1 إلى 100 🔢')));
+      return void (await doGroup(i, n));
     }
 
     // ===== اختيار الخصم =====
