@@ -132,7 +132,7 @@ const GAMES = {
   ttt: 'إكس أو',
 };
 
-function panel() {
+function panel(ownerId) {
   const e = new EmbedBuilder()
     .setColor(0xe67e22)
     .setTitle('🎮 لوحة الألعاب')
@@ -144,12 +144,13 @@ function panel() {
         `🧠 **سؤال** — أول من يجاوب صح يفوز (${REWARD.quiz} Cs)`,
       ].join('\n')
     )
-    .setFooter({ text: `اضغط على لعبة للبدء • الفوز يعطيك كوكز 🍪 • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة` });
+    .setFooter({ text: `هذي اللوحة لك وحدك • اضغط لعبة للبدء • الفوز يعطيك كوكز 🍪 • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة` });
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('gm_menu:rps').setLabel('حجرة ورقة مقص').setEmoji('✊').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('gm_menu:ttt').setLabel('إكس أو').setEmoji('❌').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('gm_menu:guess').setLabel('خمّن الرقم').setEmoji('🔢').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('gm_menu:quiz').setLabel('سؤال').setEmoji('🧠').setStyle(ButtonStyle.Success)
+    new ButtonBuilder().setCustomId(`gm_menu:rps:${ownerId}`).setLabel('حجرة ورقة مقص').setEmoji('✊').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`gm_menu:ttt:${ownerId}`).setLabel('إكس أو').setEmoji('❌').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`gm_menu:guess:${ownerId}`).setLabel('خمّن الرقم').setEmoji('🔢').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`gm_menu:quiz:${ownerId}`).setLabel('سؤال').setEmoji('🧠').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
   );
   return { embeds: [e], components: [row] };
 }
@@ -222,6 +223,20 @@ async function sendQuiz(i, ch) {
   }, 40_000);
 }
 
+const guessModal = () =>
+  new ModalBuilder()
+    .setCustomId('gm_guessmodal')
+    .setTitle('خمّن الرقم (1 - 100)')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId('num').setLabel('تخمينك').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(3).setRequired(true)
+      )
+    );
+const guessBtn = () =>
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('gm_guessbtn').setLabel('خمّن').setEmoji('🔢').setStyle(ButtonStyle.Success)
+  );
+
 async function doGuess(i, n) {
   let g = guessGames.get(i.channelId);
   if (!g || Date.now() - g.at > TTL) {
@@ -235,7 +250,10 @@ async function doGuess(i, n) {
     const extra = await reward(i, i.user.id, REWARD.guess);
     return i.reply({ content: `🎯 <@${i.user.id}> خمّن الرقم **${n}** صح بعد ${g.tries} محاولات! 🎉${extra}`, allowedMentions: { parse: [] } });
   }
-  return i.reply(`${n < g.secret ? '🔼 أكبر' : '🔽 أصغر'} من **${n}** — (رقم بين 1 و100، المحاولة ${g.tries})`);
+  return i.reply({
+    content: `${n < g.secret ? '🔼 أكبر' : '🔽 أصغر'} من **${n}** — (رقم بين 1 و100، المحاولة ${g.tries})`,
+    components: [guessBtn()],
+  });
 }
 
 const chanOf = async (i) => i.channel ?? (await i.client.channels.fetch(i.channelId));
@@ -245,7 +263,7 @@ export async function handleGamesInteraction(i) {
     if (i.isChatInputCommand()) {
       if (i.commandName !== 'العاب') return false;
       if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
-      await i.reply(panel());
+      await i.reply(panel(i.user.id));
       return true;
     }
 
@@ -254,25 +272,33 @@ export async function handleGamesInteraction(i) {
     if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
     gc();
 
-    // ===== أزرار اللوحة =====
-    if (kind === 'gm_menu') {
-      if (a === 'rps' || a === 'ttt') return void (await i.reply(pickerView(a)));
+    // ===== زر تخمين (يستعمله أي أحد في القناة) =====
+    if (kind === 'gm_guessbtn') return void (await i.showModal(guessModal()));
+
+    // ===== أزرار اللوحة (لصاحبها فقط) =====
+    if (kind === 'gm_menu' || kind === 'gm_cancel') {
+      const owner = kind === 'gm_menu' ? b : a;
+      if (i.user.id !== owner) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
+      const closePanel = () => i.message?.delete().catch(() => {}); // تختفي اللوحة بعد الاختيار
+
+      if (kind === 'gm_cancel') {
+        await i.deferUpdate();
+        return void (await closePanel());
+      }
+      if (a === 'rps' || a === 'ttt') {
+        await i.reply(pickerView(a));
+        return void (await closePanel());
+      }
       if (a === 'quiz') {
         await i.deferUpdate();
+        await closePanel();
         return void (await sendQuiz(i, await chanOf(i)));
       }
       if (a === 'guess') {
-        return void (await i.showModal(
-          new ModalBuilder()
-            .setCustomId('gm_guessmodal')
-            .setTitle('خمّن الرقم (1 - 100)')
-            .addComponents(
-              new ActionRowBuilder().addComponents(
-                new TextInputBuilder().setCustomId('num').setLabel('تخمينك').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(3).setRequired(true)
-              )
-            )
-        ));
+        await i.showModal(guessModal());
+        return void (await closePanel());
       }
+      return true;
     }
     if (kind === 'gm_guessmodal') {
       const n = Number(i.fields.getTextInputValue('num').trim());
