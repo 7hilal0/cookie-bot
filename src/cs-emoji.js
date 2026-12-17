@@ -1,8 +1,10 @@
 import { createCanvas } from '@napi-rs/canvas';
 
-// إيموجي العملة :Cs: — يُنشأ تلقائياً كإيموجي للتطبيق (يشتغل في كل السيرفرات)
-let tag = '🍪';
-export const csEmoji = () => tag;
+// إيموجي العملة :Cs: — الأولوية لإيموجي السيرفر اسمه Cs، وإلا إيموجي التطبيق
+let appTag = null, appUrl = null;
+let guildTag = null, guildUrl = null;
+export const csEmoji = () => guildTag ?? appTag ?? '🍪';
+export const csEmojiUrl = () => guildUrl ?? appUrl;
 
 function drawIcon() {
   const c = createCanvas(128, 128);
@@ -16,14 +18,23 @@ function drawIcon() {
   return c.toBuffer('image/png');
 }
 
+function refreshGuild(client) {
+  const em = client.emojis.cache.find((e) => e.name?.toLowerCase() === 'cs' && e.guild && e.available !== false);
+  guildTag = em ? `<${em.animated ? 'a' : ''}:${em.name}:${em.id}>` : null;
+  guildUrl = em ? em.imageURL({ extension: 'png', size: 128 }) : null;
+  console.log('[emoji] Cs =', csEmoji());
+}
+
 export async function setupCsEmoji(client) {
   try {
     const list = await client.application.emojis.fetch();
     let em = list.find((e) => e.name === 'Cs');
     em ??= await client.application.emojis.create({ attachment: drawIcon(), name: 'Cs' });
-    tag = `<:${em.name}:${em.id}>`;
-    console.log('[emoji] Cs =', tag);
+    appTag = `<:${em.name}:${em.id}>`;
+    appUrl = em.imageURL({ extension: 'png', size: 128 });
   } catch (e) {
-    console.error('[emoji] تعذر إنشاء إيموجي Cs:', e?.message ?? e);
+    console.error('[emoji] تعذر إنشاء إيموجي التطبيق:', e?.message ?? e);
   }
+  refreshGuild(client);
+  for (const ev of ['emojiCreate', 'emojiUpdate', 'emojiDelete']) client.on(ev, () => refreshGuild(client));
 }

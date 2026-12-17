@@ -81,3 +81,47 @@ export async function renderTop({ title, unit, accent, rows }) {
   }
   return c.toBuffer('image/png');
 }
+
+// بطاقة الرصيد
+export async function renderBalance({ name, avatarUrl, coins, wins, rank, winRank, items, emojiUrl }) {
+  const W = 900, H = 360;
+  const c = createCanvas(W, H);
+  const x = c.getContext('2d');
+  const bg = x.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#2b2540'); bg.addColorStop(1, '#14151f');
+  x.beginPath(); x.roundRect(0, 0, W, H, 28); x.clip();
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  // شريط ذهبي
+  x.fillStyle = '#f1c40f'; x.fillRect(0, 0, W, 8);
+
+  const [av, em] = await Promise.all([avatar(avatarUrl), emojiUrl ? avatar(emojiUrl) : null]);
+  circle(x, av, 130, 140, 80, '#f1c40f');
+  x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = F(26);
+  x.fillText(fit(x, name, 230), 130, 260);
+  x.fillStyle = '#f1c40f'; x.font = F(22);
+  x.fillText(`#${rank}`, 130, 295);
+
+  // الرصيد الكبير
+  x.textAlign = 'left'; x.fillStyle = '#aab'; x.font = F(24);
+  x.fillText('الرصيد', 270, 75);
+  x.fillStyle = '#ffd24a'; x.font = F(64);
+  const txt = `${coins.toLocaleString('en')} Cs`;
+  x.fillText(txt, 270, 145);
+  const tw = x.measureText(txt).width;
+  if (em) x.drawImage(em, 270 + tw + 14, 92, 60, 60);
+
+  // بطاقات صغيرة
+  const box = (bx, label, value, color) => {
+    x.fillStyle = 'rgba(255,255,255,0.07)'; x.beginPath(); x.roundRect(bx, 180, 190, 90, 16); x.fill();
+    x.textAlign = 'center'; x.fillStyle = '#aab'; x.font = F(20); x.fillText(label, bx + 95, 213);
+    x.fillStyle = color; x.font = F(32); x.fillText(value, bx + 95, 255);
+  };
+  box(270, 'الانتصارات', String(wins), '#e67e22');
+  box(475, 'ترتيب الفلوس', `#${rank}`, '#f1c40f');
+  box(680, 'ترتيب الفوز', `#${winRank}`, '#5dade2');
+
+  x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#aab'; x.font = F(20);
+  x.fillText(fit(x, `🛍️ المشتريات: ${items.length ? items.join('، ') : 'لا شيء بعد'}`.replace('🛍️ ', ''), 600), 870, 315);
+  x.direction = 'ltr';
+  return c.toBuffer('image/png');
+}

@@ -54,6 +54,7 @@ async function nextQuestion() {
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildExpressions, // تحديث إيموجي Cs
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildVoiceStates, // الروم الصوتي
     GatewayIntentBits.DirectMessages, // الرد في الخاص

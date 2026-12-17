@@ -5,8 +5,8 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
-import { csEmoji } from './cs-emoji.js';
-import { renderTop } from './toppic.js';
+import { csEmoji, csEmojiUrl } from './cs-emoji.js';
+import { renderTop, renderBalance } from './toppic.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -171,16 +171,15 @@ export async function handleEconomyInteraction(i) {
         const u = U(g, target.id);
         const rank = Object.values(g.users).filter((x) => x.coins > u.coins).length + 1;
         const owned = u.items.map((id) => g.shop.find((s) => s.id === id)?.name).filter(Boolean);
-        const e = new EmbedBuilder()
-          .setColor(0xf1c40f)
-          .setTitle(`💰 رصيد ${await nameOf(i.guild, target.id)}`)
-          .addFields(
-            { name: 'الرصيد', value: fmt(u.coins), inline: true },
-            { name: 'الانتصارات', value: `🏆 ${u.wins}`, inline: true },
-            { name: 'الترتيب', value: `#${rank}`, inline: true },
-            { name: 'المشتريات', value: owned.length ? owned.join('، ') : 'لا شيء بعد' }
-          );
-        return void (await i.reply({ embeds: [e] }));
+        const winRank = Object.values(g.users).filter((x) => x.wins > u.wins).length + 1;
+        await i.deferReply();
+        const m = i.guild.members.cache.get(target.id) ?? (await i.guild.members.fetch(target.id).catch(() => null));
+        const png = await renderBalance({
+          name: m?.displayName ?? target.username,
+          avatarUrl: (m ?? target).displayAvatarURL({ extension: 'png', size: 256 }),
+          coins: u.coins, wins: u.wins, rank, winRank, items: owned, emojiUrl: csEmojiUrl(),
+        });
+        return void (await i.editReply({ files: [{ attachment: png, name: 'balance.png' }] }));
       }
 
       if (cmd === 'راتب') {
