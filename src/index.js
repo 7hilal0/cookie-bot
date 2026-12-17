@@ -4,6 +4,7 @@ import { commands } from './commands.js';
 import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { handleVoiceCommand, restoreVoice } from './voice.js';
 import { setupCsEmoji } from './cs-emoji.js';
+import { gifEnabled, searchGif } from './gif.js';
 import { handleEconomyInteraction } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
@@ -70,6 +71,7 @@ client.once(Events.ClientReady, async (c) => {
     await c.application.commands.set(commands);
     console.log(`تم تسجيل ${commands.length} أوامر ✅`);
     await setupCsEmoji(c);
+    if (gifEnabled()) console.log('[gif] test:', (await searchGif('hello')) ?? 'لا نتيجة');
     await restoreVoice(c);
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);

@@ -31,7 +31,10 @@ export async function searchGif(query) {
       const d = await getJson(`https://api.giphy.com/v1/gifs/search?api_key=${GIPHY}&q=${q}&limit=10&rating=pg`);
       items = (d?.data ?? []).map((g) => g?.images?.downsized_medium ?? g?.images?.original ?? g);
     }
-    if (!Array.isArray(items) || !items.length) return null;
+    if (!Array.isArray(items) || !items.length) {
+      console.log('[gif] empty/unknown response shape:', JSON.stringify(items).slice(0, 300));
+      return null;
+    }
     const pick = items[Math.floor(Math.random() * Math.min(items.length, 8))];
     const urls = collectGifUrls(pick);
     // نفضّل الحجم المتوسط إن وُجد
