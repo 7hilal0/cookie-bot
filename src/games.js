@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
+  ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
+} from 'discord.js';
 import { awardWin, fmt } from './economy.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
@@ -123,90 +126,179 @@ function gc() {
   for (const [k, g] of games) if (now - g.at > TTL) games.delete(k);
 }
 
+// ===================== لوحة الألعاب =====================
+const GAMES = {
+  rps: 'حجرة ورقة مقص',
+  ttt: 'إكس أو',
+};
+
+function panel() {
+  const e = new EmbedBuilder()
+    .setColor(0xe67e22)
+    .setTitle('🎮 لوحة الألعاب')
+    .setDescription(
+      [
+        `✊ **حجرة ورقة مقص** — ضد كوكي أو صديق (${REWARD.rpsBot}-${REWARD.rpsPvp} Cs)`,
+        `❌ **إكس أو** — ضد كوكي أو صديق (${REWARD.tttBot}-${REWARD.tttPvp} Cs)`,
+        `🔢 **خمّن الرقم** — رقم سري من 1 إلى 100 للقناة كلها (${REWARD.guess} Cs)`,
+        `🧠 **سؤال** — أول من يجاوب صح يفوز (${REWARD.quiz} Cs)`,
+      ].join('\n')
+    )
+    .setFooter({ text: `اضغط على لعبة للبدء • الفوز يعطيك كوكز 🍪 • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة` });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('gm_menu:rps').setLabel('حجرة ورقة مقص').setEmoji('✊').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('gm_menu:ttt').setLabel('إكس أو').setEmoji('❌').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('gm_menu:guess').setLabel('خمّن الرقم').setEmoji('🔢').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('gm_menu:quiz').setLabel('سؤال').setEmoji('🧠').setStyle(ButtonStyle.Success)
+  );
+  return { embeds: [e], components: [row] };
+}
+
+// اختيار الخصم (رسالة تظهر لك أنت فقط)
+const pickerView = (game) => ({
+  content: `**${GAMES[game]}** — اختر خصمك:`,
+  components: [
+    new ActionRowBuilder().addComponents(
+      new UserSelectMenuBuilder().setCustomId(`gm_pick:${game}`).setPlaceholder('👤 اختر صديقاً').setMinValues(1).setMaxValues(1)
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`gm_bot:${game}`).setLabel('العب ضد كوكي').setEmoji('🤖').setStyle(ButtonStyle.Secondary)
+    ),
+  ],
+  flags: MessageFlags.Ephemeral,
+});
+
+// ---- إنشاء الألعاب (opp = مستخدم أو null لكوكي) ----
+function newRps(p1, opp) {
+  const id = sid();
+  const vsBot = !opp;
+  games.set(id, { type: 'rps', p1, p2: vsBot ? 'bot' : opp.id, choices: {}, at: Date.now() });
+  return {
+    content: vsBot
+      ? `✊✋✌️ <@${p1}> ضد **كوكي**! اختر:`
+      : `✊✋✌️ <@${p1}> ⚔️ <@${opp.id}>\nكل واحد يختار سراً، وتظهر النتيجة لما يختار الاثنان:`,
+    components: [rpsRow(id)],
+    allowedMentions: { users: vsBot ? [p1] : [p1, opp.id] },
+  };
+}
+
+function newTtt(p1, opp) {
+  const id = sid();
+  const vsBot = !opp;
+  const board = Array(9).fill(null);
+  games.set(id, { type: 'ttt', x: p1, o: vsBot ? 'bot' : opp.id, board, turn: 'x', at: Date.now() });
+  return {
+    content: `❌ <@${p1}> ضد ⭕ ${vsBot ? '**كوكي**' : `<@${opp.id}>`}\nالدور: <@${p1}>`,
+    components: tttRows(id, board),
+    allowedMentions: { users: vsBot ? [p1] : [p1, opp.id] },
+  };
+}
+
+async function sendQuiz(i, ch) {
+  const [q, opts, ans] = pick(QUIZ);
+  const id = sid();
+  const g = { type: 'quiz', q, opts, ans, answered: new Set(), done: false, at: Date.now() };
+  games.set(id, g);
+  g.row = (dis = false, reveal = false) =>
+    new ActionRowBuilder().addComponents(
+      ...opts.map((o, k) =>
+        new ButtonBuilder()
+          .setCustomId(`gm_q:${id}:${k}`)
+          .setLabel(o.slice(0, 80))
+          .setStyle(reveal && k === ans ? ButtonStyle.Success : ButtonStyle.Secondary)
+          .setDisabled(dis)
+      )
+    );
+  const msg = await ch.send({
+    content: `🧠 **سؤال** (بدأه <@${i.user.id}>): ${q}\n⏱️ أول من يجاوب صح يفوز بـ ${fmt(REWARD.quiz)} (40 ثانية)`,
+    components: [g.row()],
+    allowedMentions: { parse: [] },
+  });
+  setTimeout(() => {
+    if (g.done) return;
+    g.done = true;
+    games.delete(id);
+    msg.edit({ content: `⌛ انتهى الوقت! الجواب: **${opts[ans]}**`, components: [g.row(true, true)] }).catch(() => {});
+  }, 40_000);
+}
+
+async function doGuess(i, n) {
+  let g = guessGames.get(i.channelId);
+  if (!g || Date.now() - g.at > TTL) {
+    g = { secret: 1 + Math.floor(Math.random() * 100), at: Date.now(), tries: 0 };
+    guessGames.set(i.channelId, g);
+  }
+  g.tries++;
+  g.at = Date.now();
+  if (n === g.secret) {
+    guessGames.delete(i.channelId);
+    const extra = await reward(i, i.user.id, REWARD.guess);
+    return i.reply({ content: `🎯 <@${i.user.id}> خمّن الرقم **${n}** صح بعد ${g.tries} محاولات! 🎉${extra}`, allowedMentions: { parse: [] } });
+  }
+  return i.reply(`${n < g.secret ? '🔼 أكبر' : '🔽 أصغر'} من **${n}** — (رقم بين 1 و100، المحاولة ${g.tries})`);
+}
+
+const chanOf = async (i) => i.channel ?? (await i.client.channels.fetch(i.channelId));
+
 export async function handleGamesInteraction(i) {
   try {
-    // ================= أوامر =================
     if (i.isChatInputCommand()) {
-      const names = ['حجرة', 'اكس_او', 'خمن', 'سؤال'];
-      if (!names.includes(i.commandName)) return false;
+      if (i.commandName !== 'العاب') return false;
       if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
-      const botId = i.client.user.id;
-      gc();
-
-      if (i.commandName === 'حجرة' || i.commandName === 'اكس_او') {
-        const opp = i.options.getUser('الخصم');
-        if (opp?.bot && opp.id !== botId) return void (await i.reply(eph('ما أقدر ألعب مع البوتات الثانية 🤖')));
-        if (opp?.id === i.user.id) return void (await i.reply(eph('تلعب ضد نفسك؟ 😄')));
-        const vsBot = !opp || opp.id === botId;
-        const id = sid();
-        const p2 = vsBot ? 'bot' : opp.id;
-        if (i.commandName === 'حجرة') {
-          games.set(id, { type: 'rps', p1: i.user.id, p2, choices: {}, at: Date.now() });
-          return void (await i.reply({
-            content: vsBot ? `✊✋✌️ <@${i.user.id}> ضد **كوكي**! اختر:` : `✊✋✌️ <@${i.user.id}> ⚔️ <@${opp.id}>\nكل واحد يختار سراً، وتظهر النتيجة لما يختار الاثنان:`,
-            components: [rpsRow(id)],
-            allowedMentions: { users: vsBot ? [i.user.id] : [i.user.id, opp.id] },
-          }));
-        }
-        const board = Array(9).fill(null);
-        games.set(id, { type: 'ttt', x: i.user.id, o: p2, board, turn: 'x', at: Date.now() });
-        const who = vsBot ? '**كوكي**' : `<@${opp.id}>`;
-        return void (await i.reply({
-          content: `❌ <@${i.user.id}> ضد ⭕ ${who}\nالدور: <@${i.user.id}>`,
-          components: tttRows(id, board),
-          allowedMentions: { users: vsBot ? [i.user.id] : [i.user.id, opp.id] },
-        }));
-      }
-
-      if (i.commandName === 'خمن') {
-        const n = i.options.getInteger('الرقم');
-        let g = guessGames.get(i.channelId);
-        if (!g || Date.now() - g.at > TTL) {
-          g = { secret: 1 + Math.floor(Math.random() * 100), at: Date.now(), tries: 0 };
-          guessGames.set(i.channelId, g);
-        }
-        g.tries++;
-        g.at = Date.now();
-        if (n === g.secret) {
-          guessGames.delete(i.channelId);
-          const extra = await reward(i, i.user.id, REWARD.guess);
-          return void (await i.reply({ content: `🎯 <@${i.user.id}> خمّن الرقم **${n}** صح بعد ${g.tries} محاولات! 🎉${extra}`, allowedMentions: { parse: [] } }));
-        }
-        return void (await i.reply(`${n < g.secret ? '🔼 أكبر' : '🔽 أصغر'} من **${n}** — (رقم بين 1 و100، المحاولة ${g.tries})`));
-      }
-
-      if (i.commandName === 'سؤال') {
-        const [q, opts, ans] = pick(QUIZ);
-        const id = sid();
-        const g = { type: 'quiz', q, opts, ans, answered: new Set(), done: false, at: Date.now() };
-        games.set(id, g);
-        const row = (dis = false, reveal = false) =>
-          new ActionRowBuilder().addComponents(
-            ...opts.map((o, k) =>
-              new ButtonBuilder()
-                .setCustomId(`gm_q:${id}:${k}`)
-                .setLabel(o.slice(0, 80))
-                .setStyle(reveal && k === ans ? ButtonStyle.Success : ButtonStyle.Secondary)
-                .setDisabled(dis)
-            )
-          );
-        g.row = row;
-        await i.reply({ content: `🧠 **سؤال:** ${q}\n⏱️ أول من يجاوب صح يفوز بـ ${fmt(REWARD.quiz)} (40 ثانية)`, components: [row()] });
-        setTimeout(() => {
-          if (g.done) return;
-          g.done = true;
-          i.editReply({ content: `⌛ انتهى الوقت! الجواب: **${opts[ans]}**`, components: [row(true, true)] }).catch(() => {});
-        }, 40_000);
-        return true;
-      }
+      await i.reply(panel());
       return true;
     }
 
-    // ================= أزرار =================
-    const [kind, id, arg] = (i.customId ?? '').split(':');
+    const [kind, a, b] = (i.customId ?? '').split(':');
     if (!kind?.startsWith('gm_')) return false;
+    if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
+    gc();
+
+    // ===== أزرار اللوحة =====
+    if (kind === 'gm_menu') {
+      if (a === 'rps' || a === 'ttt') return void (await i.reply(pickerView(a)));
+      if (a === 'quiz') {
+        await i.deferUpdate();
+        return void (await sendQuiz(i, await chanOf(i)));
+      }
+      if (a === 'guess') {
+        return void (await i.showModal(
+          new ModalBuilder()
+            .setCustomId('gm_guessmodal')
+            .setTitle('خمّن الرقم (1 - 100)')
+            .addComponents(
+              new ActionRowBuilder().addComponents(
+                new TextInputBuilder().setCustomId('num').setLabel('تخمينك').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(3).setRequired(true)
+              )
+            )
+        ));
+      }
+    }
+    if (kind === 'gm_guessmodal') {
+      const n = Number(i.fields.getTextInputValue('num').trim());
+      if (!Number.isInteger(n) || n < 1 || n > 100) return void (await i.reply(eph('اكتب رقماً من 1 إلى 100 🔢')));
+      return void (await doGuess(i, n));
+    }
+
+    // ===== اختيار الخصم =====
+    if (kind === 'gm_pick' || kind === 'gm_bot') {
+      let opp = null;
+      if (kind === 'gm_pick') {
+        opp = i.users.first();
+        if (opp.bot) return void (await i.update({ ...pickerView(a), content: 'ما أقدر ألعب مع البوتات 🤖 اختر شخصاً غيره:' }));
+        if (opp.id === i.user.id) return void (await i.update({ ...pickerView(a), content: 'تلعب ضد نفسك؟ 😄 اختر شخصاً غيرك:' }));
+      }
+      const payload = a === 'rps' ? newRps(i.user.id, opp) : newTtt(i.user.id, opp);
+      await i.update({ content: 'تم ✅ بدأت اللعبة في القناة', components: [] });
+      await (await chanOf(i)).send(payload);
+      return true;
+    }
+
+    // ===== داخل اللعبة: kind = gm_rps | gm_ttt | gm_q، a = id، b = القيمة =====
+    const id = a;
+    const arg = b;
     const g = games.get(id);
-    if (!g) return void (await i.reply(eph('انتهت هذه اللعبة ⌛ ابدأ لعبة جديدة')));
+    if (!g) return void (await i.reply(eph('انتهت هذه اللعبة ⌛ ابدأ لعبة جديدة من /العاب')));
 
     // ---- حجرة ورقة مقص ----
     if (kind === 'gm_rps') {
@@ -225,11 +317,11 @@ export async function handleGamesInteraction(i) {
       }
       g.choices[i.user.id] = arg;
       if (Object.keys(g.choices).length < 2) return void (await i.reply(eph(`اخترت ${RPS[arg].e} ${RPS[arg].n} — ننتظر الثاني...`)));
-      const a = g.choices[g.p1];
-      const b = g.choices[g.p2];
-      const w = rpsWinner(a, b);
+      const x = g.choices[g.p1];
+      const y = g.choices[g.p2];
+      const w = rpsWinner(x, y);
       games.delete(id);
-      let text = `<@${g.p1}> ${RPS[a].e} ${RPS[a].n}  ⚔️  <@${g.p2}> ${RPS[b].e} ${RPS[b].n}\n`;
+      let text = `<@${g.p1}> ${RPS[x].e} ${RPS[x].n}  ⚔️  <@${g.p2}> ${RPS[y].e} ${RPS[y].n}\n`;
       text += w === 0 ? pick(DRAW) : `🏆 الفائز: <@${w === 1 ? g.p1 : g.p2}>`;
       await i.update({ content: text, components: [], allowedMentions: { parse: [] } });
       if (w !== 0) await i.followUp({ content: (await reward(i, w === 1 ? g.p1 : g.p2, REWARD.rpsPvp)).trim() });
