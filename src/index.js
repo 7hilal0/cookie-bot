@@ -153,7 +153,15 @@ client.on(Events.MessageCreate, async (m) => {
   const isDM = !m.guild;
   // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.
   if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) return;
-  const text = m.content.replace(/<@!?\d+>/g, '').trim();
+  // نشيل منشن البوت، ومنشن الباقين نخليه اسماً (عشان الأفعال: احضن فلان)
+  const text = m.content
+    .replace(new RegExp(`<@!?${client.user.id}>`, 'g'), '')
+    .replace(/<@!?(\d+)>/g, (_, id) => {
+      const mem = m.guild?.members.cache.get(id);
+      const u = m.mentions.users.get(id);
+      return '@' + (mem?.displayName ?? u?.displayName ?? u?.username ?? 'شخص');
+    })
+    .trim();
   if (!text) return m.reply('هلا! 👋');
   if (rateLimited(m.author.id)) return m.reply('على رسلك! انتظر دقيقة ⏳');
   try {
