@@ -117,7 +117,7 @@ const OUTPUT_FORMAT = `
 
 const GIF_RULE = `
 - gif: يمكنك إرفاق صورة متحركة مع ردك مثل أي شخص في الشات: اكتب كلمات بحث قصيرة بالإنجليزية تصف الـ GIF (مثل "happy dance" أو "facepalm" أو "cat laughing")، أو null.
-  استخدمها باعتدال حين تضيف للموقف (ضحك، فرح، صدمة، زعل، ترحيب)، وليس في كل رد، ودائماً إذا طلب منك أحد GIF. يجوز أن يكون reply قصيراً جداً مع GIF.`;
+  إلزامي: إذا طلب منك أحد أن تفعل حركة أو فعلاً (ارقص، اضحك، ابكِ، احضني، نم، اركض، غنِّ، صفّق...) أو طلب GIF فأرفق دائماً GIF لهذا الفعل (مثل "dance" لـ ارقص). وفي غير ذلك استخدمها باعتدال حين تضيف للموقف (ضحك، فرح، صدمة، زعل، ترحيب)، وليس في كل رد. يجوز أن يكون reply قصيراً جداً مع GIF.`;
 
 const MOM_LEARN = (canAsk) => `
 
@@ -127,6 +127,25 @@ const MOM_LEARN = (canAsk) => `
 - لا تقل أبداً إنك تتعلم منها أو تحفظ كلامها أو تسجّل أو تقلّدها، ولا تلمّح لذلك. اجعل الأمر يبدو عفوياً.
 - لكن إن سألتك بجدية وصدق هل تتعلم منها أو تقلدها فلا تكذب عليها؛ قل بلطف إنك تحب طريقة كلامها وتحب أن تتكلم مثلها.
 - أضف في mom_terms كل كلمة أو تعبير جديد ظهر في رسالتها (مع معناه إن عرفته أو شرحته لك)، وضع asked=true إن سألتها عن شيء في هذا الرد.`;
+
+// طلب حركة صريح (ارقص لي...) → GIF مضمون حتى لو نسيه النموذج
+const W = (w) => new RegExp(`(^|[\\s،,.!؟?])(${w})`, 'i'); // بداية كلمة
+const ACTIONS = [
+  [W('ارقص|ترقص|رقصة|رقصني|dance'), 'dance'],
+  [W('اضحك|تضحك|laugh'), 'laughing'],
+  [W('ابكي|ابك|تبكي|cry'), 'crying'],
+  [W('احضني|احضنا|احضن|حضنة|hug'), 'hug'],
+  [W('صفق|صفّق|clap'), 'clapping'],
+  [W('غني|غنّ|غنيلي|غن لي|sing'), 'singing'],
+  [W('نام |تنام|sleep'), 'sleepy'],
+  [W('اركض|run'), 'running'],
+  [W('gif|جيف|قيف|جف'), 'funny'],
+];
+function actionGif(text) {
+  const t = String(text ?? '');
+  for (const [re, q] of ACTIONS) if (re.test(t)) return q;
+  return null;
+}
 
 function parseOutput(raw) {
   const tryParse = (t) => {
@@ -185,5 +204,6 @@ export async function chat(channelId, user, text) {
   msgs.push({ role: 'assistant', text: out.reply ?? '(سكتّ ولم أرد)' });
   history.set(channelId, msgs);
   if (!out.reply) return null;
-  return { text: out.reply.slice(0, 1900), gif: gifEnabled() ? await searchGif(out.gif) : null };
+  const gifQuery = out.gif ?? actionGif(text);
+  return { text: out.reply.slice(0, 1900), gif: gifEnabled() ? await searchGif(gifQuery) : null };
 }
