@@ -9,7 +9,7 @@ import { signToken, avatarPath } from './arcade-auth.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
 // الفوز يعطي كوكز وانتصارات (ويحرّك رتبة بطل الألعاب)
-const REWARD = { rpsBot: 10, rpsPvp: 25, tttBot: 15, tttPvp: 30, guess: 30, quiz: 20 };
+const REWARD = { rpsBot: 100, rpsPvp: 250, tttBot: 150, tttPvp: 300, guess: 300, quiz: 200 };
 const MAX_REWARDS_PER_HOUR = 10; // حماية من تكرار اللعب لجمع الفلوس
 
 const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
@@ -165,7 +165,7 @@ function panel(ownerId, name, avatarUrl, guildId) {
       .addSeparatorComponents(new SeparatorBuilder())
       .addSectionComponents(
         new SectionBuilder()
-          .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: شطرنج ضد كوكي أو مع صديق (ندعوه في الخاص)، وألعاب ثانية قريباً.'))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: شطرنج ضد كوكي أو مع صديق (ندعوه في الخاص) مع مراهنة بالكوكز.\n-# 🎁 100 Cs لكل فوز في الشطرنج'))
           .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_arcade:${ownerId}`).setLabel('اركيد').setStyle(ButtonStyle.Primary))
       );
   }

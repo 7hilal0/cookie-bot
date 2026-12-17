@@ -5,7 +5,7 @@ import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { handleVoiceCommand, restoreVoice } from './voice.js';
 import { setupCsEmoji } from './cs-emoji.js';
 import { gifEnabled, searchGif } from './gif.js';
-import { handleEconomyInteraction, getStats } from './economy.js';
+import { handleEconomyInteraction } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
 import { startWeb } from './web.js';
@@ -200,5 +200,5 @@ function withGif({ text, gif }, allowedMentions) {
   return { content: text || undefined, embeds: [new EmbedBuilder().setColor(0xf1c40f).setImage(gif)], allowedMentions };
 }
 
-startWeb({ ...makeArcadeBridge(client), stats: getStats });
+startWeb(makeArcadeBridge(client));
 client.login(process.env.DISCORD_TOKEN);

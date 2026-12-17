@@ -68,6 +68,20 @@
   .mrow span { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mrow button { padding: 6px 14px; flex: none; }
   .mrow button:disabled { opacity: .7; cursor: default; }
+  .chk { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; margin: 10px 0 4px; }
+  .chk input { width: 20px; height: 20px; accent-color: #f1c40f; }
+  input[type=number] { font: inherit; color: #e8eefc; background: rgba(255,255,255,.08); border: 1px solid rgba(241,196,15,.5);
+    border-radius: 10px; padding: 8px 12px; min-width: 0; flex: 1; direction: ltr; text-align: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips button { padding: 5px 12px; border-color: rgba(241,196,15,.45); }
+  .mini { margin: 8px 0 0; font-size: 13px; color: #b9a76a; }
+  .bet { border: 1px dashed rgba(241,196,15,.5); border-radius: 14px; padding: 4px 12px 10px; margin: 10px 0; background: rgba(241,196,15,.06); }
+  .potbar { text-align: center; font-weight: 700; color: #ffd866; margin: -2px auto 6px; font-size: 15px; }
+  .payout { text-align: center; font-weight: 700; margin: 4px auto 10px; line-height: 1.8; }
+  .payout .gain { color: #7be0a0; } .payout .lose { color: #ff8e8e; } .payout .info { color: #a9bbdc; font-weight: 400; font-size: 13px; }
+  .hostrow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 700; margin: 8px 0 12px; }
+  .hostrow img { width: 56px; height: 56px; border-radius: 50%; background: #1d2a4a; }
+  .pot { font-size: 24px; font-weight: 800; color: #ffd866; margin: 6px 0; }
   [hidden] { display: none !important; }
   .hint { text-align: center; color: #7f93bb; font-size: 13px; margin-top: 14px; }
 </style>
@@ -82,37 +96,62 @@
 
     <div class="card">
       <h2>🍪 العب ضد كوكي</h2>
-      <p>اختر لونك والمستوى.</p>
+      <p>اختر لونك والمستوى. <span id="aiPrize">🎁 الفوز عليه يعطيك 100 Cs</span></p>
       <div class="seg" id="segAi"><button data-c="1" class="on">⚪ أبيض</button><button data-c="-1">⚫ أسود</button><button data-c="0">🎲 عشوائي</button></div>
       <div class="row">
         <select id="level"><option value="1">سهل</option><option value="2" selected>متوسط</option><option value="3">صعب</option></select>
         <button id="startAi" class="primary" style="flex:1">ابدأ اللعب</button>
       </div>
+      <div class="msg" id="aiMsg"></div>
     </div>
 
     <div class="card">
       <h2>👥 العب مع صديق</h2>
       <p id="roomHelp">أنشئ غرفة وأرسل الرابط لصديقك.</p>
       <div class="seg" id="segRoom"><button data-c="1" class="on">⚪ أبيض</button><button data-c="-1">⚫ أسود</button><button data-c="0">🎲 عشوائي</button></div>
+      <div class="bet" id="betBox" hidden>
+        <label class="chk"><input type="checkbox" id="betOn"> 💰 مراهنة بالكوكز</label>
+        <div id="betCfg" hidden>
+          <div class="row"><input type="number" id="betAmt" min="10" step="10" inputmode="numeric" value="100" placeholder="المبلغ"></div>
+          <div class="chips" id="betChips"><button data-v="100">100</button><button data-v="500">500</button><button data-v="1000">1000</button><button data-v="5000">5000</button></div>
+          <p class="mini" id="betNote"></p>
+        </div>
+      </div>
       <button id="makeRoom" class="primary" style="width:100%">إنشاء غرفة</button>
       <div class="row"><input type="text" id="code" maxlength="6" placeholder="عندك كود غرفة؟ اكتبه هنا" style="text-transform:uppercase"><button id="joinRoom">ادخل</button></div>
       <div class="msg" id="lobbyMsg"></div>
     </div>
   </section>
 
+  <section id="accept" hidden>
+    <div class="card" style="text-align:center">
+      <h2>⚔️ تحدّي مراهنة!</h2>
+      <div class="hostrow" id="accHost"></div>
+      <div id="accText"></div>
+      <div class="pot" id="accPot"></div>
+      <p id="accMine"></p>
+      <div class="msg" id="accMsg"></div>
+      <div class="row"><button id="accYes" class="primary" style="flex:1">قبول التحدي ✅</button><button id="accNo" style="flex:1">رفض</button></div>
+    </div>
+  </section>
+
   <section id="game" hidden>
     <div class="player" id="pTop"></div>
     <div id="status"></div>
+    <div class="potbar" id="potBar" hidden></div>
     <div class="boardwrap"><div id="board"></div></div>
     <div class="player" id="pBot"></div>
+    <div class="payout" id="payout" hidden></div>
     <div class="controls" id="ctl" style="justify-content:center">
       <button id="undo">تراجع ↩</button>
       <button id="resign">استسلام 🏳️</button>
+      <button id="claim" hidden>ادّعِ الفوز ⏱️</button>
       <button id="again" class="primary" hidden>جولة جديدة 🔁</button>
       <button id="flip">اقلب 🔄</button>
       <button id="snd" title="الصوت">🔊</button>
       <button id="leave">خروج</button>
     </div>
+    <div class="msg" id="gameMsg" style="text-align:center"></div>
     <div class="card roombox" id="roomBox" hidden>
       <h2>غرفة <span id="roomCode" dir="ltr"></span></h2>
       <p>شارك الرابط مع صديقك:</p>
@@ -202,19 +241,39 @@
   $('snd').textContent = muted ? '🔇' : '🔊';
   $('snd').onclick = () => { muted = !muted; store.set('chess-mute', muted ? '1' : '0'); $('snd').textContent = muted ? '🔇' : '🔊'; if (!muted) sound('move'); };
 
-  let M = 'ai';                 // 'ai' | 'room'
-  let state, last, sel = -1, flip = false, legal = [], busy = false, timer;
-  // ضد كوكي
-  let hist = [], human = 1, level = 2;
-  // غرفة
+  // كل اللعب (ضد كوكي أو صديق) غرفة على السيرفر: عشان الفوز والرهان يكونوا موثوقين
+  let state, last, sel = -1, flip = false, legal = [];
   let roomId = null, seat = null, role = 0, es = null, snap = null, prevSnap = null;
+  let myCoins = null, idleBase = 0, idleAt = 0;
   const pick = { ai: 1, room: 1 };
+  const num = (n) => Number(n).toLocaleString('en');
+  // مبلغ بالكوكز داخل نص عربي: نعزله اتجاهياً عشان ما تنقلب الأرقام (مثلاً +1,000 Cs)
+  const cs = (n, sign) => '\u2066' + (sign || '') + num(n) + ' Cs\u2069';
 
   // ===== الصفحة الرئيسية =====
   $('who').textContent = me ? 'أهلاً ' + me.n + ' 👋' : '';
-  if (me) fetch('/api/me?t=' + encodeURIComponent(authToken)).then((r) => (r.ok ? r.json() : null)).then((j) => {
-    if (j) $('who').textContent = 'أهلاً ' + me.n + ' 👋  •  🍪 ' + Number(j.coins).toLocaleString('en') + ' Cs  •  🏆 ' + Number(j.wins).toLocaleString('en');
-  }).catch(() => {});
+  function loadMe() {
+    if (!me) return Promise.resolve(null);
+    return fetch('/api/me?t=' + encodeURIComponent(authToken)).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (j) {
+        myCoins = Number(j.coins);
+        $('who').textContent = 'أهلاً ' + me.n + ' 👋  •  🍪 ' + cs(j.coins) + '  •  🏆 ' + num(j.wins);
+        betNote();
+      }
+      return j;
+    }).catch(() => null);
+  }
+  loadMe();
+  if (!me) $('aiPrize').textContent = '(افتح اركيد من لوحة الألعاب في ديسكورد عشان ينحسب لك الفوز)';
+
+  // ===== مراهنة (إعدادها عند إنشاء الغرفة) =====
+  $('betBox').hidden = !me;
+  function betNote() {
+    $('betNote').textContent = 'صديقك لازم يقبل التحدي، وينسحب منكم المبلغ ويأخذ الفائز الكل (والتعادل يرجّعه لكم).' + (myCoins == null ? '' : ' رصيدك: ' + cs(myCoins));
+  }
+  betNote();
+  $('betOn').onchange = () => { $('betCfg').hidden = !$('betOn').checked; };
+  $('betChips').onclick = (e) => { const b = e.target.closest('button'); if (b) $('betAmt').value = b.dataset.v; };
   $('nickRow').hidden = !!me;
   $('nick').value = store.get('arcade-nick') || '';
   $('nick').oninput = () => store.set('arcade-nick', $('nick').value);
@@ -231,34 +290,17 @@
   seg('segAi', 'ai'); seg('segRoom', 'room');
   const colorOf = (v) => (v === 0 ? (Math.random() < 0.5 ? 1 : -1) : v);
 
-  function show(view) { $('lobby').hidden = view !== 'lobby'; $('game').hidden = view !== 'game'; }
+  function show(view) { $('lobby').hidden = view !== 'lobby'; $('game').hidden = view !== 'game'; $('accept').hidden = view !== 'accept'; }
   const msg = (el, text, cls) => { el.textContent = text || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); };
 
-  // ===== ضد كوكي =====
-  function startAi() {
-    clearTimeout(timer); closeRoom();
-    M = 'ai'; human = colorOf(pick.ai); level = +$('level').value;
-    state = C.startState(); hist = []; sel = -1; last = null; busy = false; snap = null;
-    flip = human === -1;
-    $('roomBox').hidden = true; $('hint').hidden = false;
-    $('undo').hidden = false; $('resign').hidden = true; $('again').hidden = true;
-    show('game'); render(); maybeAI();
-  }
-  function maybeAI() {
-    if (M !== 'ai' || C.status(state) !== 'playing' || state.turn === human) return;
-    busy = true; setStatus();
-    timer = setTimeout(() => {
-      const m = C.bestMove(state, level);
-      busy = false;
-      if (m) applyLocal(m); else render();
-    }, 350);
-  }
-  function applyLocal(m) {
-    hist.push({ state, last });
-    const prev = state;
-    state = C.makeMove(state, m); last = m; sel = -1;
-    moveSound(prev, state);
-    render(); maybeAI();
+  // ===== ضد كوكي (غرفة على السيرفر وكوكي هو الخصم) =====
+  async function startAi() {
+    msg($('aiMsg'), 'جارٍ تجهيز اللعبة…');
+    const r = await api('', { color: pick.ai === 1 ? 'w' : pick.ai === -1 ? 'b' : 'random', t: authToken, name: myName(), bot: +$('level').value });
+    if (!r.ok) return msg($('aiMsg'), r.j.error || 'تعذر بدء اللعبة', 'err');
+    msg($('aiMsg'), '');
+    store.set('chess-seat-' + r.j.id, r.j.seat);
+    enterRoom(r.j.id, r.j.seat, r.j.role);
   }
 
   // ===== الغرف =====
@@ -269,29 +311,72 @@
   }
 
   async function createRoom() {
+    let bet = 0;
+    if (me && $('betOn').checked) {
+      bet = Math.floor(Number($('betAmt').value));
+      if (!(bet >= 10)) return msg($('lobbyMsg'), 'أقل مراهنة 10 Cs', 'err');
+      if (myCoins != null && bet > myCoins) return msg($('lobbyMsg'), 'رصيدك ما يكفي (' + cs(myCoins) + ')', 'err');
+    }
     msg($('lobbyMsg'), 'جارٍ إنشاء الغرفة…');
-    const r = await api('', { color: pick.room === 1 ? 'w' : pick.room === -1 ? 'b' : 'random', t: authToken, name: myName() });
+    const r = await api('', { color: pick.room === 1 ? 'w' : pick.room === -1 ? 'b' : 'random', t: authToken, name: myName(), bet });
     if (!r.ok) return msg($('lobbyMsg'), r.j.error || 'تعذر إنشاء الغرفة', 'err');
     msg($('lobbyMsg'), '');
     store.set('chess-seat-' + r.j.id, r.j.seat);
     enterRoom(r.j.id, r.j.seat, r.j.role);
   }
 
-  async function joinRoom(id) {
+  async function joinRoom(id, accept) {
     id = String(id || '').trim().toUpperCase();
     if (!id) return msg($('lobbyMsg'), 'اكتب كود الغرفة', 'err');
     msg($('lobbyMsg'), 'جارٍ الدخول…');
-    const r = await api('/' + id + '/join', { seat: store.get('chess-seat-' + id), t: authToken, name: myName() });
-    if (!r.ok) { show('lobby'); return msg($('lobbyMsg'), r.j.error || 'تعذر الدخول', 'err'); }
+    const r = await api('/' + id + '/join', { seat: store.get('chess-seat-' + id), t: authToken, name: myName(), accept: !!accept });
+    if (!r.ok) {
+      if (accept) { $('accYes').disabled = false; return msg($('accMsg'), r.j.error || 'تعذر الدخول', 'err'); }
+      show('lobby'); return msg($('lobbyMsg'), r.j.error || 'تعذر الدخول', 'err');
+    }
     if (r.j.seat) store.set('chess-seat-' + id, r.j.seat);
     enterRoom(id, r.j.seat, r.j.role);
   }
 
+  // فتح رابط/كود غرفة: لو فيها مراهنة ولسا ما دخلت، نعرض التحدي أول (بدون ما ينسحب شي قبل ما توافق)
+  async function openRoom(id) {
+    id = String(id || '').trim().toUpperCase();
+    if (!id) return msg($('lobbyMsg'), 'اكتب كود الغرفة', 'err');
+    msg($('lobbyMsg'), 'جارٍ الدخول…');
+    const q = '?seat=' + encodeURIComponent(store.get('chess-seat-' + id) || '') + (authToken ? '&t=' + encodeURIComponent(authToken) : '');
+    const r = await api('/' + id + q);
+    if (!r.ok) { show('lobby'); history.replaceState(null, '', '/chess'); return msg($('lobbyMsg'), r.j.error || 'تعذر الدخول', 'err'); }
+    const j = r.j;
+    if (j.role === 0 && j.bet && !j.betLive && !(j.players.w && j.players.b)) return showChallenge(id, j);
+    joinRoom(id);
+  }
+
+  async function showChallenge(id, j) {
+    const host = j.players.w || j.players.b || { n: '؟' };
+    $('accHost').innerHTML = '';
+    if (host.a) { const im = document.createElement('img'); im.src = host.a; im.alt = ''; im.referrerPolicy = 'no-referrer'; $('accHost').appendChild(im); }
+    $('accHost').appendChild(document.createTextNode(host.n));
+    $('accText').textContent = 'يراهنك على لعبة شطرنج، كل واحد منكم يحط:';
+    $('accPot').textContent = '\u2066💰 ' + num(j.bet) + ' Cs  ➜  🏆 ' + num(j.bet * 2) + ' Cs\u2069';
+    $('accMine').textContent = 'لو قبلت يُسحب منك ' + cs(j.bet) + ' ومنه ' + cs(j.bet) + '، والفائز ياخذ الكل (' + cs(j.bet * 2) + '). لو تعادلتوا يرجع لكم. ما ينسحب منك شي قبل ما تضغط قبول.';
+    msg($('accMsg'), '');
+    $('accYes').disabled = true;
+    show('accept');
+    if (!me) return msg($('accMsg'), 'لازم تفتح الرابط من الدعوة اللي وصلتك في الخاص (أو من اركيد في لوحة الألعاب) عشان تراهن 🔒', 'err');
+    await loadMe();
+    if (myCoins != null && myCoins < j.bet) return msg($('accMsg'), 'رصيدك ' + cs(myCoins) + ' وما يكفي لهذي المراهنة 😕', 'err');
+    msg($('accMsg'), myCoins == null ? '' : 'رصيدك: ' + cs(myCoins));
+    $('accYes').disabled = false;
+    $('accYes').onclick = () => { $('accYes').disabled = true; msg($('accMsg'), 'جارٍ القبول…'); joinRoom(id, true); };
+    $('accNo').onclick = () => { history.replaceState(null, '', '/chess'); show('lobby'); };
+  }
+
   function enterRoom(id, s, r) {
-    clearTimeout(timer); closeRoom();
-    M = 'room'; roomId = id; seat = s; role = r; state = null; last = null; sel = -1; snap = null; prevSnap = null; busy = false;
+    closeRoom();
+    roomId = id; seat = s; role = r; state = null; last = null; sel = -1; snap = null; prevSnap = null;
+    msg($('gameMsg'), ''); $('payout').hidden = true; $('potBar').hidden = true;
     history.pushState(null, '', '/chess?r=' + id); // أمان: التحديث يرجّعك لنفس الغرفة
-    $('undo').hidden = true; $('resign').hidden = true; $('again').hidden = true; $('hint').hidden = false;
+    $('undo').hidden = true; $('resign').hidden = true; $('again').hidden = true; $('claim').hidden = true; $('hint').hidden = false;
     $('roomCode').textContent = id; $('roomLink').value = location.origin + '/chess?r=' + id;
     $('inviteBox').hidden = !me; msg($('roomMsg'), ''); invited = new Set(); $('memberSearch').value = ''; if (me) { if (members) renderMembers(); else loadMembers(); }
     show('game');
@@ -305,15 +390,40 @@
     if (prevSnap) {
       if (snap.moves > prevSnap.moves) moveSound(prevSnap.state, snap.state);
       else if (snap.result && !prevSnap.result) sound('end');
+      if (snap.payout && !prevSnap.payout) loadMe(); // الرصيد تغيّر
     }
-    prevSnap = snap;
+    prevSnap = snap; idleBase = snap.idle; idleAt = Date.now(); msg($('gameMsg'), '');
     role = snap.role; state = snap.state; last = snap.last; sel = -1;
     flip = role === -1;
     const both = snap.players.w && snap.players.b;
     $('roomBox').hidden = role === 0 || !!both;
     $('resign').hidden = role === 0 || !both || !!snap.result;
     $('again').hidden = role === 0 || !snap.result;
+    $('undo').hidden = !(snap.bot && role !== 0 && !snap.result);
+    updateClaim(); renderPayout();
     render();
+  }
+
+  // مراهنة: لو الخصم ما تحرك دقيقتين في دوره تقدر تطلب الفوز
+  function updateClaim() {
+    const ok = snap && snap.betLive && !snap.result && role !== 0 && state && state.turn !== role && idleBase + (Date.now() - idleAt) >= 120000;
+    $('claim').hidden = !ok;
+  }
+  setInterval(updateClaim, 1000);
+
+  function renderPayout() {
+    const el = $('payout'), p = snap && snap.payout;
+    if (!p || role === 0) { el.hidden = true; return; }
+    el.innerHTML = '';
+    const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; el.appendChild(d); };
+    const mine = p.winner === role;
+    if (p.refunded) line('info', '🤝 تعادل — رجعت المراهنة لكل واحد (' + cs(p.bet) + ')');
+    else if (mine) {
+      if (p.pot) line('gain', '💰 ربحت الرهان: ' + cs(p.pot, '+'));
+      if (p.prize) line('gain', '🎁 جائزة الفوز: ' + cs(p.prize, '+'));
+      if (p.capped) line('info', 'وصلت حد جوائز الفوز لهذي الساعة ⏳ (الرهان انحسب)');
+    } else if (p.pot) line('lose', '💸 خسرت رهانك: ' + cs(p.bet, '-'));
+    el.hidden = !el.children.length;
   }
 
   function closeRoom() {
@@ -323,7 +433,7 @@
 
   async function sendMove(m) {
     const r = await api('/' + roomId + '/move', { seat, from: m.from, to: m.to, promo: m.promo });
-    if (!r.ok) { msg($('roomMsg'), r.j.error || 'تعذر إرسال الحركة', 'err'); }
+    if (!r.ok) { msg($('gameMsg'), r.j.error || 'تعذر إرسال الحركة', 'err'); }
   }
 
   // ===== الرسم =====
@@ -353,17 +463,12 @@
 
   const who = (t) => (t === 1 ? 'الأبيض' : 'الأسود');
   function people() { // [الأبيض, الأسود] كل واحد {n, a}
-    if (M === 'ai') {
-      const mine = { n: myName(), a: me && me.a ? 'https://cdn.discordapp.com/' + me.a + '?size=64' : null };
-      const cookie = { n: 'كوكي 🍪', a: null, e: '🍪' };
-      return human === 1 ? [mine, cookie] : [cookie, mine];
-    }
     return [snap.players.w || { n: '…', a: null }, snap.players.b || { n: '…', a: null }];
   }
 
   function setStatus() {
     const el = $('status'), n = people();
-    const st = M === 'room' ? (snap.result ? snap.result.type : snap.status) : C.status(state);
+    const st = snap.result ? snap.result.type : snap.status;
     const over = st !== 'playing';
     el.className = over ? 'end' : '';
     // أسماء اللاعبين (الأسفل = أنا)
@@ -379,31 +484,27 @@
     };
     bar('pTop', top); bar('pBot', bottom);
 
-    if (M === 'room') {
-      const r = snap.result;
-      if (!snap.players.w || !snap.players.b) { el.textContent = 'بانتظار صديقك… ⏳'; return; }
-      if (r && r.type === 'checkmate' || r && r.type === 'resign') {
-        const how = r.type === 'resign' ? ' (استسلام الخصم)' : '';
-        el.textContent = role === 0 ? 'فاز ' + n[r.winner === 1 ? 0 : 1].n + how
-          : r.winner === role ? 'فزت! 🎉' + how : 'خسرت 😅' + (r.type === 'resign' ? ' (استسلمت)' : ' (كش مات)');
-        return;
-      }
-      if (r) { el.textContent = 'تعادل 🤝'; return; }
-      const chk = C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '';
-      el.textContent = (role === 0 ? 'دور ' + who(state.turn) : state.turn === role ? 'دورك' : 'دور خصمك') + chk;
+    // شريط المراهنة
+    const pb = $('potBar');
+    pb.hidden = !snap.bet;
+    if (snap.bet) pb.textContent = '💰 المراهنة ' + cs(snap.bet) + ' لكل واحد • الفائز ياخذ ' + cs(snap.bet * 2) + (snap.betLive || snap.result ? '' : ' (بانتظار قبول الخصم)');
+
+    const r = snap.result;
+    if (!snap.players.w || !snap.players.b) { el.textContent = 'بانتظار صديقك… ⏳'; return; }
+    if (r && (r.type === 'checkmate' || r.type === 'resign' || r.type === 'timeout')) {
+      const how = r.type === 'resign' ? ' (استسلام الخصم)' : r.type === 'timeout' ? ' (الخصم ترك اللعب)' : '';
+      el.textContent = role === 0 ? 'فاز ' + n[r.winner === 1 ? 0 : 1].n + how
+        : r.winner === role ? 'فزت! 🎉' + how : 'خسرت 😅' + (r.type === 'resign' ? ' (استسلمت)' : r.type === 'timeout' ? ' (انتهى وقتك)' : ' (كش مات)');
       return;
     }
-    if (st === 'checkmate') { const w = -state.turn; el.textContent = w === human ? 'كش مات! مبروك فزت 🎉' : 'كش مات! كوكي فاز 🍪'; }
-    else if (st === 'stalemate') el.textContent = 'تعادل (ستاليمات) 🤝';
-    else if (st === 'draw50') el.textContent = 'تعادل (قاعدة الـ 50 حركة) 🤝';
-    else if (st === 'insufficient') el.textContent = 'تعادل (قطع غير كافية) 🤝';
-    else if (busy) el.textContent = 'كوكي يفكر… 🤔';
-    else el.textContent = (state.turn === human ? 'دورك' : 'دور كوكي') + (C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '');
+    if (r) { el.textContent = 'تعادل 🤝'; return; }
+    if (snap.thinking) { el.textContent = 'كوكي يفكر… 🤔'; return; }
+    const chk = C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '';
+    el.textContent = (role === 0 ? 'دور ' + who(state.turn) : state.turn === role ? 'دورك' : snap.bot ? 'دور كوكي' : 'دور خصمك') + chk;
   }
 
   function canMove() {
-    if (M === 'ai') return !busy && C.status(state) === 'playing' && state.turn === human;
-    return snap && role !== 0 && !snap.result && snap.players.w && snap.players.b && state.turn === role;
+    return snap && !snap.thinking && role !== 0 && !snap.result && snap.players.w && snap.players.b && state.turn === role;
   }
 
   function onSquare(sq) {
@@ -416,7 +517,7 @@
     sel = p && Math.sign(p) === state.turn ? sq : -1;
     render();
   }
-  const doMove = (m) => (M === 'ai' ? applyLocal(m) : (sel = -1, sendMove(m)));
+  const doMove = (m) => { sel = -1; sendMove(m); };
 
   function askPromo(ms) {
     const row = $('promoRow'); row.innerHTML = '';
@@ -431,19 +532,15 @@
 
   // ===== الأزرار =====
   $('startAi').onclick = startAi;
+  $('claim').onclick = async () => { const r = await api('/' + roomId + '/claim', { seat }); if (!r.ok) msg($('gameMsg'), r.j.error || 'تعذر', 'err'); };
   $('makeRoom').onclick = createRoom;
-  $('joinRoom').onclick = () => joinRoom($('code').value);
-  $('code').onkeydown = (e) => { if (e.key === 'Enter') joinRoom($('code').value); };
+  $('joinRoom').onclick = () => openRoom($('code').value);
+  $('code').onkeydown = (e) => { if (e.key === 'Enter') openRoom($('code').value); };
   $('flip').onclick = () => { flip = !flip; render(); };
-  $('undo').onclick = () => {
-    if (M !== 'ai' || busy || !hist.length) return;
-    let h = hist.pop();
-    if (h.state.turn !== human && hist.length) h = hist.pop();
-    state = h.state; last = h.last; sel = -1; render();
-  };
+  $('undo').onclick = async () => { const r = await api('/' + roomId + '/undo', { seat }); if (!r.ok) msg($('gameMsg'), r.j.error || 'تعذر التراجع', 'err'); };
   $('resign').onclick = async () => { if (confirm('تبي تستسلم؟')) await api('/' + roomId + '/resign', { seat }); };
   $('again').onclick = async () => { await api('/' + roomId + '/rematch', { seat }); };
-  $('leave').onclick = () => { clearTimeout(timer); closeRoom(); history.replaceState(null, '', '/chess'); show('lobby'); msg($('lobbyMsg'), ''); };
+  $('leave').onclick = () => { closeRoom(); history.replaceState(null, '', '/chess'); show('lobby'); msg($('lobbyMsg'), ''); };
   $('copy').onclick = async () => {
     try { await navigator.clipboard.writeText($('roomLink').value); msg($('roomMsg'), 'تم نسخ الرابط ✅', 'ok'); }
     catch (e) { $('roomLink').select(); msg($('roomMsg'), 'حدد الرابط وانسخه', ''); }
@@ -488,9 +585,9 @@
   if (r0) { // رابط دعوة: ندخل اللعبة على طول بدون المرور بالقائمة
     $('code').value = r0.toUpperCase();
     $('board').innerHTML = ''; $('status').textContent = 'جارٍ دخول الغرفة… ♟️';
-    $('pTop').innerHTML = $('pBot').innerHTML = ''; ['undo', 'resign', 'again'].forEach((k) => ($(k).hidden = true));
+    $('pTop').innerHTML = $('pBot').innerHTML = ''; ['undo', 'resign', 'again', 'claim'].forEach((k) => ($(k).hidden = true));
     show('game');
-    joinRoom(r0);
+    openRoom(r0);
   } else show('lobby');
 })();
 </script>

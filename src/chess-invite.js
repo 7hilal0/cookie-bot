@@ -1,5 +1,11 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { signToken, arcadeBase, avatarPath } from './arcade-auth.js';
+import { getStats, escrowOpen, chessSettle, refreshTop } from './economy.js';
+
+const PRIZE = 100; // جائزة كل فوز في الشطرنج
+const PRIZE_CAP_PER_HOUR = 10; // حماية من تكرار اللعب لجمع الكوكز
+const prizeLog = new Map(); // userId -> [وقت]
+const num = (n) => Number(n).toLocaleString('en');
 
 const byHost = new Map(); // hostId -> [وقت]
 const byTarget = new Map(); // targetId -> وقت آخر دعوة
@@ -25,7 +31,27 @@ export function makeArcadeBridge(client) {
     return list;
   }
 
-  async function invite({ guildId, hostId, hostName, query, uid, roomId }) {
+  // ===== الكوكز: كلها تمر من هنا (الموقع ما يلمس الرصيد مباشرة) =====
+  const stats = (gid, uid) => getStats(gid, uid);
+  const betOpen = (gid, roomId, a, b, amount) => escrowOpen(gid, roomId, a, b, amount);
+  // نهاية لعبة: رهان (إن وجد) + جائزة الفوز (بسقف بالساعة). تُرجع ما انمنح فعلاً.
+  function settle({ gid, roomId, winnerUid = null, prize = false }) {
+    let give = 0, capped = false;
+    if (winnerUid && prize) {
+      const now = Date.now(), l = (prizeLog.get(winnerUid) ?? []).filter((t) => now - t < 3600_000);
+      if (l.length >= PRIZE_CAP_PER_HOUR) capped = true;
+      else { l.push(now); give = PRIZE; }
+      prizeLog.set(winnerUid, l);
+    }
+    const r = chessSettle(gid, { roomId, winnerId: winnerUid, prize: give });
+    if (r.pot || r.prize) {
+      const guild = client.guilds.cache.get(gid);
+      if (guild) refreshTop(guild).catch(() => {}); // رتبة الأغنى/البطل
+    }
+    return { ...r, capped };
+  }
+
+  async function invite({ guildId, hostId, hostName, query, uid, roomId, bet = 0 }) {
     const base = arcadeBase();
     if (!base) return { error: 'الموقع مو جاهز' };
     const now = Date.now();
@@ -49,8 +75,18 @@ export function makeArcadeBridge(client) {
     const url = `${base}/chess?r=${roomId}&t=${encodeURIComponent(signToken({ u: m.id, n: m.displayName, g: guildId, a: avatarPath(m.displayAvatarURL({ extension: 'png', size: 64 })) }, 24 * 3600_000))}`;
     try {
       await m.send({
-        content: `♟️ <@${m.id}> — <@${hostId}> دعاك للعب شطرنج!`,
-        embeds: [new EmbedBuilder().setColor(0x3b82f6).setTitle('♟️ دعوة للعب شطرنج').setDescription(`<@${hostId}> دعاك للعب شطرنج في **${guild.name}** 🍪\nاضغط الزر وتدخل الغرفة على طول.`)],
+        content: `♟️ <@${m.id}> — <@${hostId}> دعاك للعب شطرنج!` + (bet ? ` 💰 مراهنة ${num(bet)} Cs` : ''),
+        embeds: [
+          new EmbedBuilder()
+            .setColor(bet ? 0xf1c40f : 0x3b82f6)
+            .setTitle(bet ? '♟️ دعوة شطرنج بمراهنة 💰' : '♟️ دعوة للعب شطرنج')
+            .setDescription(
+              `<@${hostId}> دعاك للعب شطرنج في **${guild.name}** 🍪` +
+                (bet
+                  ? `\n\n💰 **المراهنة: ${num(bet)} Cs** لكل واحد\nلو قبلت التحدي يُسحب منك ومنه ${num(bet)} Cs، والفائز ياخذ الكل: **${num(bet * 2)} Cs** 🏆 (وإذا تعادلتوا يرجع لكم).\nتقدر ترفض من صفحة اللعبة بدون ما ينسحب منك شي.`
+                  : '\nاضغط الزر وتدخل الغرفة على طول.')
+            ),
+        ],
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('العب الآن').setEmoji('♟️').setStyle(ButtonStyle.Link).setURL(url))],
       });
     } catch {
@@ -60,5 +96,5 @@ export function makeArcadeBridge(client) {
     return { ok: true, name: m.displayName };
   }
 
-  return { invite, members };
+  return { invite, members, stats, betOpen, settle };
 }

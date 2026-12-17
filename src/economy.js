@@ -34,6 +34,68 @@ export const getStats = (gid, uid) => {
   const u = db.guilds[gid]?.users?.[uid];
   return { coins: u?.coins ?? 0, wins: u?.wins ?? 0 };
 };
+
+// ===== مراهنات الشطرنج (ضمان مؤقت) =====
+// الرهان يُسحب من الطرفين لحظة بدء اللعبة ويبقى محفوظاً هنا حتى النهاية.
+// الغرف في الذاكرة، فلو انطفى البوت قبل النهاية نرجّع المبلغ للطرفين عند الإقلاع.
+db.escrow ??= {};
+{
+  const left = Object.values(db.escrow);
+  for (const e of left) {
+    const g = db.guilds[e.gid];
+    if (!g) continue;
+    U(g, e.a).coins += e.amount;
+    U(g, e.b).coins += e.amount;
+  }
+  db.escrow = {};
+  if (left.length) {
+    save();
+    console.log(`[eco] رجّعت ${left.length} مراهنة شطرنج معلّقة بعد إعادة التشغيل`);
+  }
+}
+
+// يسحب مبلغ الرهان من اللاعبين معاً (أو ولا واحد). كله بدون await، فما أحد يقدر يصرف الرصيد بينهم.
+export function escrowOpen(gid, roomId, a, b, amount) {
+  amount = Math.floor(Number(amount));
+  if (!(amount > 0) || !a || !b || a === b || db.escrow[roomId]) return { ok: false, error: 'bad' };
+  const g = G(gid), ua = U(g, a), ub = U(g, b);
+  if (ua.coins < amount) return { ok: false, who: a };
+  if (ub.coins < amount) return { ok: false, who: b };
+  ua.coins -= amount;
+  ub.coins -= amount;
+  db.escrow[roomId] = { gid, a, b, amount, t: Date.now() };
+  save();
+  return { ok: true };
+}
+
+// نهاية لعبة شطرنج: الفائز ياخذ الرهان كامل + جائزة الفوز. التعادل يرجّع الرهان لكل واحد.
+// winnerId = null للتعادل. مرة وحدة وبحفظ واحد (ما يضيع شي لو توقف البوت).
+export function chessSettle(gid, { roomId, winnerId = null, prize = 0 }) {
+  const esc = db.escrow[roomId];
+  if (esc) gid = esc.gid;
+  if (esc && winnerId && winnerId !== esc.a && winnerId !== esc.b) winnerId = null;
+  const g = G(gid);
+  let pot = 0, refunded = false;
+  if (esc) {
+    delete db.escrow[roomId];
+    if (winnerId) pot = esc.amount * 2;
+    else {
+      U(g, esc.a).coins += esc.amount;
+      U(g, esc.b).coins += esc.amount;
+      refunded = true;
+    }
+  }
+  if (winnerId && (pot || prize)) {
+    const u = U(g, winnerId);
+    u.coins += pot + prize;
+    u.wins += 1;
+  } else prize = 0;
+  if (esc || prize) save();
+  return { pot, prize, refunded };
+}
+
+export const refreshTop = async (guild) => announce(null, await syncTop(guild));
+
 export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;
 
 // ===== رتب التوب (تنتقل لمن يتفوق) =====
