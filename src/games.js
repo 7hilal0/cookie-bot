@@ -4,7 +4,7 @@ import {
   ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, ThumbnailBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
-import { awardWin, fmt, getStats } from './economy.js';
+import { awardWin, fmt, getStats, rollDice, refreshTop } from './economy.js';
 import { signToken, avatarPath } from './arcade-auth.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
@@ -135,6 +135,8 @@ const GAMES = {
 };
 
 const WIDE = '\u3164'.repeat(18); // مسافة خفية (ما تنقصّ مثل المسافة العادية)
+const DICE_COOLDOWN = 60 * 60_000; // رمية نرد كل ساعة
+const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const PANEL_TTL = 3 * 60_000; // اللوحة تختفي بعد 3 دقايق لو ما اخترت لعبة
 const panelTimers = new Map(); // messageId -> مؤقت الحذف
 
@@ -175,6 +177,14 @@ function panel(ownerId, name, avatarUrl, guildId) {
         )
       );
   }
+  // النرد: تحت زر اركيد
+  container
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل ساعة.\n-# 🎁 1 - 1000 Cs'))
+        .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
+    );
   container
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# هذي اللوحة لك وحدك • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة`))
@@ -480,6 +490,24 @@ export async function handleGamesInteraction(i) {
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('افتح اركيد').setEmoji('🕹️').setStyle(ButtonStyle.Link).setURL(`${base}/?t=${encodeURIComponent(token)}`))],
         flags: MessageFlags.Ephemeral,
       }));
+    }
+
+    // ===== النرد 🎲 =====
+    if (kind === 'gm_dice') {
+      if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
+      clearTimeout(panelTimers.get(i.message?.id)); panelTimers.delete(i.message?.id);
+      const r = rollDice(i.guild.id, i.user.id, DICE_COOLDOWN);
+      if (!r.ok) return void (await i.reply(eph(`🎲 النرد يحتاج يبرد شوي! ارمِه مرة ثانية <t:${Math.ceil((Date.now() + r.left) / 1000)}:R> ⏳`)));
+      const no = { allowedMentions: { parse: [] } };
+      await i.reply({ content: `🎲 <@${i.user.id}> رمى النرد… 🌀`, ...no });
+      await new Promise((res) => setTimeout(res, 1300));
+      const jackpot = r.prize === 1000;
+      await i.editReply({
+        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}`,
+        ...no,
+      }).catch(() => {});
+      refreshTop(i.guild).catch(() => {}); // رتبة الأغنى
+      return true;
     }
 
     // ===== أزرار اللوحة (لصاحبها فقط) =====

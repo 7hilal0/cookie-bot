@@ -96,6 +96,23 @@ export function chessSettle(gid, { roomId, winnerId = null, prize = 0 }) {
 
 export const refreshTop = async (guild) => announce(null, await syncTop(guild));
 
+// ===== النرد 🎲: ستة وجوه، الأخير (1000) أندر شوي من الباقي =====
+export const DICE_FACES = [1, 20, 90, 160, 200, 1000];
+const DICE_WEIGHTS = [19, 19, 19, 19, 19, 5]; // المجموع 100 → الألف 5%
+// رمية وحدة (مع وقت انتظار). كلها بدون await فما تتكرر الرمية لو ضغط مرتين بسرعة.
+export function rollDice(gid, uid, cooldownMs) {
+  const u = U(G(gid), uid);
+  const left = (u.lastDice ?? 0) + cooldownMs - Date.now();
+  if (left > 0) return { ok: false, left };
+  let r = Math.random() * 100, face = 0;
+  for (; face < DICE_FACES.length - 1; face++) { r -= DICE_WEIGHTS[face]; if (r < 0) break; }
+  const prize = DICE_FACES[face];
+  u.lastDice = Date.now();
+  u.coins += prize;
+  save();
+  return { ok: true, prize, face };
+}
+
 export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;
 
 // ===== رتب التوب (تنتقل لمن يتفوق) =====
