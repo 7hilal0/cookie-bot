@@ -29,6 +29,11 @@ function save() {
 const G = (gid) =>
   (db.guilds[gid] ??= { users: {}, shop: [], top: { rich: { roleId: null, holder: null }, gamer: { roleId: null, holder: null } } });
 const U = (g, uid) => (g.users[uid] ??= { coins: 0, wins: 0, lastDaily: 0, items: [] });
+// قراءة فقط (ما تنشئ سجل لمن ما لعب)
+export const getStats = (gid, uid) => {
+  const u = db.guilds[gid]?.users?.[uid];
+  return { coins: u?.coins ?? 0, wins: u?.wins ?? 0 };
+};
 export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;
 
 // ===== رتب التوب (تنتقل لمن يتفوق) =====

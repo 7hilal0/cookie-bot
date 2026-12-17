@@ -4,7 +4,7 @@ import {
   ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, ThumbnailBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
-import { awardWin, fmt } from './economy.js';
+import { awardWin, fmt, getStats } from './economy.js';
 import { signToken, avatarPath } from './arcade-auth.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
@@ -137,7 +137,8 @@ const GAMES = {
 const arcadeUrl = () =>
   process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
 
-function panel(ownerId, name, avatarUrl) {
+function panel(ownerId, name, avatarUrl, guildId) {
+  const { coins, wins } = getStats(guildId, ownerId);
   const item = (emoji, name, desc, reward, id, style) =>
     new SectionBuilder()
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${emoji} ${name}\n${desc}\n-# 🎁 ${reward}`))
@@ -146,7 +147,7 @@ function panel(ownerId, name, avatarUrl) {
     .setAccentColor(0xe67e22)
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${name}\n🎮 لوحة الألعاب — اختر لعبة وابدأ، والفوز يعطيك كوكز 🍪`))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${name}\n🎮 لوحة الألعاب — اختر لعبة وابدأ، والفوز يعطيك كوكز 🍪\n💰 رصيدك: **${fmt(coins)}** • 🏆 انتصاراتك: **${wins}**`))
         .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl))
     )
     .addSeparatorComponents(new SeparatorBuilder())
@@ -423,7 +424,8 @@ export async function handleGamesInteraction(i) {
       await i.reply(panel(
         i.user.id,
         i.member?.displayName ?? i.user.displayName ?? i.user.username,
-        (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 })
+        (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 }),
+        i.guild.id
       ));
       return true;
     }

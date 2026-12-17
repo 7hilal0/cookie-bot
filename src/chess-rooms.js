@@ -81,6 +81,14 @@ export async function handleApi(req, res, ctx = {}) {
   const url = new URL(req.url, 'http://x');
   const parts = url.pathname.split('/').filter(Boolean); // api room :id action
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  // بطاقتي: اسمي وصورتي وكوكز وانتصاراتي (لأصحاب التوكن فقط)
+  if (parts[1] === 'me' && req.method === 'GET') {
+    const tok = verifyToken(url.searchParams.get('t'));
+    if (!tok || !ctx.stats) return json(res, 403, { error: 'no auth' });
+    if (limited('me:' + ip, 120)) return json(res, 429, { error: 'كثرت الطلبات' });
+    const st = ctx.stats(tok.g, tok.u);
+    return json(res, 200, { n: tok.n, a: avatarUrl(tok.a), coins: st.coins, wins: st.wins });
+  }
   // قائمة أعضاء السيرفر (لأصحاب التوكن فقط)
   if (parts[1] === 'members' && req.method === 'GET') {
     const tok = verifyToken(url.searchParams.get('t'));

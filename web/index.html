@@ -23,6 +23,11 @@
   .btn { display: inline-block; background: #3b82f6; color: #fff; padding: 9px 20px; border-radius: 12px; font-weight: 700; }
   .soon { opacity: .55; border-style: dashed; }
   .soon:hover { transform: none; border-color: rgba(120,170,255,.3); }
+  .me { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin: 0 auto 22px; padding: 10px 16px;
+    max-width: 460px; border-radius: 999px; background: rgba(255,255,255,.07); border: 1px solid rgba(120,170,255,.3); font-weight: 700; }
+  .me img { width: 34px; height: 34px; border-radius: 50%; }
+  .me .pill { background: rgba(90,162,255,.18); border-radius: 999px; padding: 4px 12px; }
+  [hidden] { display: none !important; }
   footer { text-align: center; margin-top: 40px; color: #6f83aa; font-size: 13px; }
 </style>
 </head>
@@ -30,6 +35,7 @@
 <div class="wrap">
   <h1>اركيد <span>🕹️</span></h1>
   <div class="sub">ألعاب كوكي للشلة — العب وارتاح 🍪</div>
+  <div class="me" id="me" hidden><img id="meAv" alt="" referrerpolicy="no-referrer"><span id="meName"></span><span class="pill">🍪 <b id="meCoins"></b> Cs</span><span class="pill">🏆 <b id="meWins"></b> انتصار</span></div>
   <div class="grid">
     <a class="card" href="/chess">
       <div class="ico">♟️</div>
@@ -49,6 +55,24 @@
 (function () {
   var u = new URL(location.href), t = u.searchParams.get('t');
   if (t) { try { localStorage.setItem('arcade-t', t); } catch (e) {} u.searchParams.delete('t'); history.replaceState(null, '', u.pathname + u.search); }
+})();
+(function () {
+// بطاقة الكوكز والانتصارات (لو دخلت من رابطك الخاص)
+async function loadStats(el) {
+  var t; try { t = localStorage.getItem('arcade-t'); } catch (e) {}
+  if (!t) return;
+  try {
+    var r = await fetch('/api/me?t=' + encodeURIComponent(t)); if (!r.ok) return;
+    var j = await r.json(); el(j);
+  } catch (e) {}
+}
+  loadStats(function (j) {
+    document.getElementById('me').hidden = false;
+    document.getElementById('meName').textContent = j.n;
+    if (j.a) document.getElementById('meAv').src = j.a; else document.getElementById('meAv').hidden = true;
+    document.getElementById('meCoins').textContent = Number(j.coins).toLocaleString('en');
+    document.getElementById('meWins').textContent = Number(j.wins).toLocaleString('en');
+  });
 })();
 </script>
 </body>

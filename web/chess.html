@@ -110,6 +110,7 @@
       <button id="resign">استسلام 🏳️</button>
       <button id="again" class="primary" hidden>جولة جديدة 🔁</button>
       <button id="flip">اقلب 🔄</button>
+      <button id="snd" title="الصوت">🔊</button>
       <button id="leave">خروج</button>
     </div>
     <div class="card roombox" id="roomBox" hidden>
@@ -156,16 +157,64 @@
   const authToken = me ? store.get('arcade-t') : null;
   const myName = () => (me ? me.n : ($('nick').value.trim() || 'ضيف'));
 
+
+  // ===== الصوت (مولّد بالكود، بدون ملفات) =====
+  let actx = null, muted = store.get('chess-mute') === '1';
+  function audio() {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; try { actx = new AC(); } catch (e) { return null; } }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, audio, { passive: true }));
+  function tock(c, t, vol, freq) { // نقرة خشبية: ضجة قصيرة + نبضة منخفضة
+    const n = Math.floor(c.sampleRate * 0.07), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const src = c.createBufferSource(); src.buffer = buf;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.9;
+    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    src.connect(bp); bp.connect(g); g.connect(c.destination); src.start(t);
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq / 2, t + 0.09);
+    og.gain.setValueAtTime(vol * 0.9, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.connect(og); og.connect(c.destination); o.start(t); o.stop(t + 0.12);
+  }
+  function beep(c, t, freq, dur, vol) {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function sound(kind) { // 'move' | 'capture' | 'check' | 'end'
+    if (muted) return;
+    const c = audio(); if (!c || c.state !== 'running') return;
+    const t = c.currentTime + 0.01;
+    if (kind === 'move') tock(c, t, 0.55, 190);
+    else if (kind === 'capture') { tock(c, t, 0.9, 230); tock(c, t + 0.06, 0.6, 150); }
+    else if (kind === 'check') { tock(c, t, 0.7, 210); beep(c, t + 0.08, 880, 0.18, 0.25); }
+    else if (kind === 'end') { beep(c, t, 523, 0.22, 0.3); beep(c, t + 0.16, 659, 0.22, 0.3); beep(c, t + 0.32, 784, 0.4, 0.3); }
+  }
+  const countPieces = (st) => st.board.reduce((n, p) => n + (p ? 1 : 0), 0);
+  function moveSound(prev, next) {
+    if (C.status(next) !== 'playing') return sound('end');
+    if (C.inCheck(next, next.turn)) return sound('check');
+    sound(countPieces(next) < countPieces(prev) ? 'capture' : 'move');
+  }
+  $('snd').textContent = muted ? '🔇' : '🔊';
+  $('snd').onclick = () => { muted = !muted; store.set('chess-mute', muted ? '1' : '0'); $('snd').textContent = muted ? '🔇' : '🔊'; if (!muted) sound('move'); };
+
   let M = 'ai';                 // 'ai' | 'room'
   let state, last, sel = -1, flip = false, legal = [], busy = false, timer;
   // ضد كوكي
   let hist = [], human = 1, level = 2;
   // غرفة
-  let roomId = null, seat = null, role = 0, es = null, snap = null;
+  let roomId = null, seat = null, role = 0, es = null, snap = null, prevSnap = null;
   const pick = { ai: 1, room: 1 };
 
   // ===== الصفحة الرئيسية =====
   $('who').textContent = me ? 'أهلاً ' + me.n + ' 👋' : '';
+  if (me) fetch('/api/me?t=' + encodeURIComponent(authToken)).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (j) $('who').textContent = 'أهلاً ' + me.n + ' 👋  •  🍪 ' + Number(j.coins).toLocaleString('en') + ' Cs  •  🏆 ' + Number(j.wins).toLocaleString('en');
+  }).catch(() => {});
   $('nickRow').hidden = !!me;
   $('nick').value = store.get('arcade-nick') || '';
   $('nick').oninput = () => store.set('arcade-nick', $('nick').value);
@@ -206,7 +255,9 @@
   }
   function applyLocal(m) {
     hist.push({ state, last });
+    const prev = state;
     state = C.makeMove(state, m); last = m; sel = -1;
+    moveSound(prev, state);
     render(); maybeAI();
   }
 
@@ -238,7 +289,7 @@
 
   function enterRoom(id, s, r) {
     clearTimeout(timer); closeRoom();
-    M = 'room'; roomId = id; seat = s; role = r; state = null; last = null; sel = -1; snap = null; busy = false;
+    M = 'room'; roomId = id; seat = s; role = r; state = null; last = null; sel = -1; snap = null; prevSnap = null; busy = false;
     history.pushState(null, '', '/chess?r=' + id); // أمان: التحديث يرجّعك لنفس الغرفة
     $('undo').hidden = true; $('resign').hidden = true; $('again').hidden = true; $('hint').hidden = false;
     $('roomCode').textContent = id; $('roomLink').value = location.origin + '/chess?r=' + id;
@@ -250,6 +301,12 @@
   }
 
   function onSnap() {
+    // صوت: حركة جديدة (أو انتهاء اللعبة) بعد أول لقطة
+    if (prevSnap) {
+      if (snap.moves > prevSnap.moves) moveSound(prevSnap.state, snap.state);
+      else if (snap.result && !prevSnap.result) sound('end');
+    }
+    prevSnap = snap;
     role = snap.role; state = snap.state; last = snap.last; sel = -1;
     flip = role === -1;
     const both = snap.players.w && snap.players.b;
