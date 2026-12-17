@@ -175,8 +175,15 @@ const pickerView = (game) => ({
   flags: MessageFlags.Ephemeral,
 });
 
+// اسم وصورة اللي بدأ اللعبة (تظهر فوق رسالة اللعبة)
+const who = (i) => ({
+  name: i.member?.displayName ?? i.user.displayName ?? i.user.username,
+  icon: (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 }),
+});
+const header = (w, title) => new EmbedBuilder().setColor(0xe67e22).setAuthor({ name: `${w.name} • ${title}`, iconURL: w.icon });
+
 // ---- إنشاء الألعاب (opp = مستخدم أو null لكوكي) ----
-function newRps(p1, opp) {
+function newRps(p1, opp, w) {
   const id = sid();
   const vsBot = !opp;
   games.set(id, { type: 'rps', p1, p2: vsBot ? 'bot' : opp.id, choices: {}, at: Date.now() });
@@ -184,18 +191,20 @@ function newRps(p1, opp) {
     content: vsBot
       ? `✊✋✌️ <@${p1}> ضد **كوكي**! اختر:`
       : `✊✋✌️ <@${p1}> ⚔️ <@${opp.id}>\nكل واحد يختار سراً، وتظهر النتيجة لما يختار الاثنان:`,
+    embeds: [header(w, '✊ حجرة ورقة مقص')],
     components: [rpsRow(id)],
     allowedMentions: { users: vsBot ? [p1] : [p1, opp.id] },
   };
 }
 
-function newTtt(p1, opp) {
+function newTtt(p1, opp, w) {
   const id = sid();
   const vsBot = !opp;
   const board = Array(9).fill(null);
   games.set(id, { type: 'ttt', x: p1, o: vsBot ? 'bot' : opp.id, board, turn: 'x', at: Date.now() });
   return {
     content: `❌ <@${p1}> ضد ⭕ ${vsBot ? '**كوكي**' : `<@${opp.id}>`}\nالدور: <@${p1}>`,
+    embeds: [header(w, '❌ إكس أو')],
     components: tttRows(id, board),
     allowedMentions: { users: vsBot ? [p1] : [p1, opp.id] },
   };
@@ -218,6 +227,7 @@ async function sendQuiz(i, ch) {
     );
   const msg = await ch.send({
     content: `🧠 **سؤال** (بدأه <@${i.user.id}>): ${q}\n⏱️ أول من يجاوب صح يفوز بـ ${fmt(REWARD.quiz)} (40 ثانية)`,
+    embeds: [header(who(i), '🧠 سؤال')],
     components: [g.row()],
     allowedMentions: { parse: [] },
   });
@@ -272,6 +282,7 @@ function soloView(g, uid, state = 'play') {
   const tip = g.tries >= 3 ? `\n💡 تلميح: الرقم **${g.secret % 2 ? 'فردي' : 'زوجي'}**` : '';
   const e = new EmbedBuilder()
     .setColor(state === 'win' ? 0x2ecc71 : state === 'lose' ? 0xe74c3c : 0x5865f2)
+    .setAuthor({ name: g.w.name, iconURL: g.w.icon })
     .setTitle('👤 خمّن الرقم — فردي')
     .setDescription(
       state === 'win' ? `🎉 خمّنت الرقم **${g.secret}** صح بعد ${g.tries} محاولات!${g.extra ?? ''}`
@@ -286,7 +297,7 @@ function soloStart(i) {
   const k = `${i.channelId}:${i.user.id}`;
   let g = soloGames.get(k);
   if (!g || Date.now() - g.at > SOLO_TTL) {
-    g = { secret: 1 + Math.floor(Math.random() * 100), tries: 0, lo: 1, hi: 100, log: [], at: Date.now() };
+    g = { secret: 1 + Math.floor(Math.random() * 100), tries: 0, lo: 1, hi: 100, log: [], at: Date.now(), w: who(i) };
     soloGames.set(k, g);
   }
   return i.update(soloView(g, i.user.id));
@@ -317,6 +328,7 @@ function groupView(g, done = false) {
   const hist = g.log.slice(-6).map((l) => `${l.hint} **${l.n}** — ${l.name}`).join('\n') || '_لا تخمينات بعد_';
   const e = new EmbedBuilder()
     .setColor(done ? 0x2ecc71 : 0x5865f2)
+    .setAuthor({ name: `بدأها ${g.w.name}`, iconURL: g.w.icon })
     .setTitle('👥 خمّن الرقم — جماعي')
     .setDescription(
       done === 'win' ? `🎯 **${g.winner}** خمّن الرقم **${g.secret}** صح بعد ${g.tries} محاولات! 🎉${g.extra ?? ''}`
@@ -333,7 +345,7 @@ async function groupStart(i) {
   if (cur && Date.now() < cur.endAt) return i.update({ content: 'فيه لعبة جماعية شغالة في هذي القناة الحين 👥', components: [] });
   const g = {
     secret: 1 + Math.floor(Math.random() * 100), lo: 1, hi: 100, log: [], tries: 0,
-    users: new Map(), endAt: Date.now() + GROUP_MS, channel: i.channel, msgId: null, timer: null,
+    users: new Map(), endAt: Date.now() + GROUP_MS, channel: i.channel, msgId: null, timer: null, w: who(i),
   };
   guessGames.set(i.channelId, g);
   g.timer = setTimeout(() => endGroup(i.channelId, 'time'), GROUP_MS);
@@ -461,7 +473,7 @@ export async function handleGamesInteraction(i) {
         if (opp.bot) return void (await i.update({ ...pickerView(a), content: 'ما أقدر ألعب مع البوتات 🤖 اختر شخصاً غيره:' }));
         if (opp.id === i.user.id) return void (await i.update({ ...pickerView(a), content: 'تلعب ضد نفسك؟ 😄 اختر شخصاً غيرك:' }));
       }
-      const payload = a === 'rps' ? newRps(i.user.id, opp) : newTtt(i.user.id, opp);
+      const payload = a === 'rps' ? newRps(i.user.id, opp, who(i)) : newTtt(i.user.id, opp, who(i));
       await i.update({ content: 'تم ✅ بدأت اللعبة في القناة', components: [] });
       await (await chanOf(i)).send(payload);
       return true;
