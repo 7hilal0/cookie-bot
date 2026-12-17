@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
-import { isBotAdmin, setAdminRole } from './perms.js';
+import { isBotAdmin } from './perms.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -207,12 +207,6 @@ export async function handleEconomyInteraction(i) {
         save();
         await i.reply({ content: `تم ✅ رصيد <@${target.id}> الآن: ${fmt(u.coins)} | 🏆 ${u.wins}`, allowedMentions: { parse: [] } });
         return void (await announce(i.channel, await syncTop(i.guild)));
-      }
-
-      if (cmd === 'رتبة') {
-        const role = i.options.getRole('الرتبة');
-        setAdminRole(i.guild.id, role.id);
-        return void (await i.reply(eph(`تم ✅ رتبة الإدارة الآن: **${role.name}**`)));
       }
 
       if (cmd === 'اضافة_منتج') {

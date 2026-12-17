@@ -1,5 +1,5 @@
 import { EmbedBuilder, MessageFlags } from 'discord.js';
-import { isBotAdmin, adminRole } from './perms.js';
+import { isBotAdmin } from './perms.js';
 
 // /مساعدة: أوامر الجميع منفصلة عن أوامر الإدارة (تظهر الإدارة لمن يملك صلاحيتها فقط)
 export async function handleHelp(i) {
@@ -25,7 +25,7 @@ export async function handleHelp(i) {
   if (isBotAdmin(i)) {
     e.addFields({
       name: '🛡️ أوامر الإدارة (تحت /ادارة)',
-      value: ['`/ادارة رتبة` تحديد رتبة الإدارة' + (adminRole(i.guild) ? ` (الحالية: ${adminRole(i.guild).name})` : ''), '`/ادارة اعطاء` إعطاء أو سحب كوكز وانتصارات', '`/ادارة اضافة_منتج` إضافة منتج للمتجر (مع رتبة اختيارية)', '`/ادارة حذف_منتج` حذف منتج من المتجر'].join('\n'),
+      value: ['`/ادارة اعطاء` إعطاء أو سحب كوكز وانتصارات', '`/ادارة اضافة_منتج` إضافة منتج للمتجر (مع رتبة اختيارية)', '`/ادارة حذف_منتج` حذف منتج من المتجر'].join('\n'),
     });
   }
   await i.reply({ embeds: [e], flags: MessageFlags.Ephemeral });

@@ -1,30 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { PermissionFlagsBits } from 'discord.js';
 
-// رتبة الإدارة: تُحدَّد بالاسم تلقائياً ("إدارة عليا") أو بالأمر /ادارة رتبة
-const DIR = process.env.DATA_DIR || './data';
-const FILE = path.join(DIR, 'config.json');
-let cfg = { guilds: {} };
-try {
-  cfg = { guilds: {}, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
-} catch {}
-
-export function setAdminRole(guildId, roleId) {
-  (cfg.guilds[guildId] ??= {}).adminRoleId = roleId;
-  fs.mkdirSync(DIR, { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(cfg));
-}
-
+// رتبة الإدارة: الرتبة التي اسمها "الإدارة العليا" (تُعرف بالاسم تلقائياً)
 // يوحّد الهمزات والتاء المربوطة للمقارنة
 const norm = (t) => t.replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').toLowerCase();
 
 export function adminRole(guild) {
-  const id = cfg.guilds[guild.id]?.adminRoleId;
-  if (id) {
-    const r = guild.roles.cache.get(id);
-    if (r) return r;
-  }
   return guild.roles.cache.find((r) => {
     const n = norm(r.name);
     return n.includes('ادار') && n.includes('عليا');

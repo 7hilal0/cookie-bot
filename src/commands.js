@@ -35,10 +35,6 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('ادارة').setDescription('🛡️ أوامر الإدارة (لرتبة الإدارة العليا)').setDMPermission(false)
     .addSubcommand((c) =>
-      c.setName('رتبة').setDescription('حدد رتبة الإدارة التي تستخدم هذي الأوامر')
-        .addRoleOption((o) => o.setName('الرتبة').setDescription('رتبة الإدارة').setRequired(true))
-    )
-    .addSubcommand((c) =>
       c.setName('اعطاء').setDescription('أعطِ أو اسحب كوكز وانتصارات')
         .addUserOption((o) => o.setName('الشخص').setDescription('الشخص').setRequired(true))
         .addIntegerOption((o) => o.setName('المبلغ').setDescription('موجب للإعطاء وسالب للسحب').setRequired(false))
