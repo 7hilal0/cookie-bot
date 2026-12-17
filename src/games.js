@@ -134,6 +134,10 @@ const GAMES = {
   ttt: 'إكس أو',
 };
 
+const WIDE = '\u3164'.repeat(18); // مسافة خفية (ما تنقصّ مثل المسافة العادية)
+const PANEL_TTL = 3 * 60_000; // اللوحة تختفي بعد 3 دقايق لو ما اخترت لعبة
+const panelTimers = new Map(); // messageId -> مؤقت الحذف
+
 const arcadeUrl = () =>
   process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
 
@@ -163,10 +167,12 @@ function panel(ownerId, name, avatarUrl, guildId) {
   if (arcade) {
     container
       .addSeparatorComponents(new SeparatorBuilder())
-      .addSectionComponents(
-        new SectionBuilder()
-          .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: شطرنج ضد كوكي أو مع صديق (ندعوه في الخاص) مع مراهنة بالكوكز.\n-# 🎁 100 Cs لكل فوز في الشطرنج'))
-          .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_arcade:${ownerId}`).setLabel('اركيد').setStyle(ButtonStyle.Primary))
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: شطرنج ضد كوكي أو مع صديق (ندعوه في الخاص) مع مراهنة بالكوكز.\n-# 🎁 100 Cs لكل فوز في الشطرنج'))
+      // زر عريض: ديسكورد ما يمدّد الزر بنفسه، فنوسّع الاسم بمسافات خفية على الجانبين
+      .addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`gm_arcade:${ownerId}`).setLabel(`${WIDE}اركيد${WIDE}`).setEmoji('🕹️').setStyle(ButtonStyle.Primary)
+        )
       );
   }
   container
@@ -427,6 +433,16 @@ export async function handleGamesInteraction(i) {
         (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 }),
         i.guild.id
       ));
+      // تختفي اللوحة لو ما اخترت لعبة خلال 3 دقايق
+      const m = await i.fetchReply().catch(() => null);
+      if (m) {
+        const t = setTimeout(() => {
+          panelTimers.delete(m.id);
+          i.deleteReply().catch(() => {}); // لو انحذفت قبل (اختيار/إلغاء) ما يصير شي
+        }, PANEL_TTL);
+        t.unref?.();
+        panelTimers.set(m.id, t);
+      }
       return true;
     }
 
@@ -455,6 +471,7 @@ export async function handleGamesInteraction(i) {
     // ===== زر اركيد: رابط خاص بك فقط (يحمل هويتك عشان الدعوات) =====
     if (kind === 'gm_arcade') {
       if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
+      clearTimeout(panelTimers.get(i.message?.id)); panelTimers.delete(i.message?.id); // اخترت لعبة: تبقى اللوحة
       const base = arcadeUrl();
       if (!base) return void (await i.reply(eph('موقع اركيد مو جاهز بعد 🕹️')));
       const token = signToken({ u: i.user.id, n: i.member?.displayName ?? i.user.displayName ?? i.user.username, g: i.guild.id, a: avatarPath((i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 64 })) });
@@ -469,6 +486,7 @@ export async function handleGamesInteraction(i) {
     if (kind === 'gm_menu' || kind === 'gm_cancel') {
       const owner = kind === 'gm_menu' ? b : a;
       if (i.user.id !== owner) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
+      clearTimeout(panelTimers.get(i.message?.id)); panelTimers.delete(i.message?.id);
       const closePanel = () => i.message?.delete().catch(() => {}); // تختفي اللوحة بعد الاختيار
 
       if (kind === 'gm_cancel') {
