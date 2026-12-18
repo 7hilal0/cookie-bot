@@ -1,3 +1,4 @@
+import { serverMap } from './servermap.js';
 import { SYSTEM_PROMPT } from './personality.js';
 import { gifEnabled, searchGif } from './gif.js';
 import { knowledgeBlock } from './knowledge.js';
@@ -213,7 +214,7 @@ function logChat(user, text, reply, gif, error, mood = 0) {
 
 // user = { id, username, name, role: 'dad' | 'mom' | 'user' }
 // يرجع null إذا قرر كوكي ألا يرد
-export async function chat(channelId, user, text) {
+export async function chat(channelId, user, text, place = {}) {
   const profile = getUser(user);
   const msgs = history.get(channelId) ?? [];
   const userMsg = { role: 'user', text: `${user.name}: ${text}` };
@@ -228,7 +229,7 @@ export async function chat(channelId, user, text) {
       : `الشخص الذي يكلمك الآن: ${user.name}. مزاجك تجاهه: ${moodText(profile.affinity)}.`;
   if (user.role === 'mom') momSample(text);
   const system =
-    SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + momBlock() + '\n\n' + who +
+    SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + momBlock() + serverMap(place.guild, place.member) + '\n\n' + who +
     (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + OUTPUT_FORMAT + (gifEnabled() ? GIF_RULE : '') + (user.role === 'dad' ? DAD_MENTION : NO_MENTION);
 
   let out;

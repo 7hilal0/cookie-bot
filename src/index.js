@@ -117,7 +117,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.commandName === 'chat') {
       if (rateLimited(i.user.id)) return i.reply({ content: 'على رسلك! انتظر دقيقة ⏳', ephemeral: true });
       await i.deferReply();
-      const reply = await chat(i.channelId, identify(i.user), i.options.getString('message'));
+      const reply = await chat(i.channelId, identify(i.user), i.options.getString('message'), { guild: i.guild, member: i.member });
       if (!reply) return i.editReply('😒');
       const pm = prepareMentions(reply, isDad(i.user), i.guild);
       return i.editReply(withGif(pm.reply, pm.allowed));
@@ -184,7 +184,7 @@ client.on(Events.MessageCreate, async (m) => {
   if (rateLimited(m.author.id)) return m.reply('على رسلك! انتظر دقيقة ⏳');
   try {
     await m.channel.sendTyping();
-    const reply = await chat(m.channelId, identify(m.author), text);
+    const reply = await chat(m.channelId, identify(m.author), text, { guild: m.guild, member: m.member });
     if (reply) {
       const pm = prepareMentions(reply, isDad(m.author), m.guild, known);
       m.reply(withGif(pm.reply, pm.allowed));

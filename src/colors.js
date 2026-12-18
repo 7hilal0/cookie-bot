@@ -4,6 +4,7 @@ import {
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
 import { renderColorsPanel } from './toppic.js';
+import { rememberPlace } from './servermap.js';
 
 // ===== ألوان الأسماء: /الوان (للإدارة) ينزّل لوحة، وكل عضو يختار لون اسمه =====
 // كل لون = رتبة اسمها "🎨 <الاسم>"، والبوت ينشئها تلقائياً أول مرة
@@ -129,6 +130,7 @@ export async function handleColorsInteraction(i) {
       const created = await ensureRoles(i.guild);
       const raised = await raiseRoles(i.guild);
       await ch.send(panelMessage(await panelImage()));
+      rememberPlace(i.guild.id, 'colors', ch.id); // كوكي يعرف وين اللوحة لو أحد سأل
       await i.editReply(
         `✅ نزّلت لوحة الألوان في ${ch}${created ? ` وسويت ${created} رتبة لون` : ''}.\n` +
           (raised
