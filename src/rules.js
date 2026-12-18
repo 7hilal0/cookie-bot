@@ -42,7 +42,7 @@ export const RULES_TEXT = `### 🌟 __قوانين السيرفر__ 🌟
 
 نتمنى للجميع تجربة ممتعة وآمنة في السيرفر! 💫`;
 
-const ANIME_WELCOME = ['anime welcome', 'anime welcome greeting', 'anime wave hello', 'anime welcome sign'];
+const ANIME_WELCOME = ['anime girl waving', 'anime girl wave hand', 'anime girl hi wave', 'waving anime girl'];
 const rulesChannel = (guild) =>
   guild.channels.cache.find((ch) => ch.isTextBased() && !ch.isThread() && ch.name.includes('قوانين')) ?? null;
 
