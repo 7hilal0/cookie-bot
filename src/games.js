@@ -210,7 +210,7 @@ const GAMES = {
 };
 
 const WIDE = '\u3164'.repeat(18); // مسافة خفية (ما تنقصّ مثل المسافة العادية)
-const DICE_COOLDOWN = 60 * 60_000; // رمية نرد كل ساعة
+const DICE_COOLDOWN = 60_000; // رمية نرد كل دقيقة
 const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const PANEL_TTL = 3 * 60_000; // اللوحة تختفي بعد 3 دقايق لو ما اخترت لعبة
 const panelTimers = new Map(); // messageId -> مؤقت الحذف
@@ -292,7 +292,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل ساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل دقيقة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
     );
   // فوكه 🍒: تحت النرد
