@@ -2,14 +2,15 @@
 // الملف ما يستورد شي: يرسم على أي ctx من نوع Canvas 2D، فنقدر نجربه في المتصفح أيضاً.
 
 export const C = {
-  bg: '#0c0b0a',
-  card: '#1a1714',
-  fill: '#26221d',
-  track: '#3a332b',
-  line: '#3a342d',
-  text: '#f7f2ea',
-  sub: '#9d958b',
-  amber: '#e8b24a',
+  bg: '#090b10',
+  card: '#141821',
+  fill: '#1d222d',
+  track: '#2b3240',
+  line: '#2a3140',
+  text: '#f2f5fa',
+  sub: '#8c96a8',
+  blue: '#0a84ff',
+  amber: '#e8b24a', // ذهبي المركز الأول فقط
   amberT: '#e9b861',
   silver: '#c9ced6',
   bronze: '#c98a55',
@@ -59,8 +60,8 @@ function rrect(x, px, py, w, h, r, color) {
 
 function glow(x, cx, cy, r, alpha = 0.18) {
   const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
-  g.addColorStop(0, `rgba(232,154,44,${alpha})`);
-  g.addColorStop(1, 'rgba(232,154,44,0)');
+  g.addColorStop(0, `rgba(10,132,255,${alpha})`);
+  g.addColorStop(1, 'rgba(10,132,255,0)');
   x.fillStyle = g;
   x.fillRect(cx - r, cy - r, r * 2, r * 2);
 }
@@ -139,7 +140,7 @@ export function drawTop(x, { title, subtitle, unit, rows }, imgs, logoImg) {
 }
 
 // ===================== بطاقة الرصيد =====================
-export const BALANCE_SIZE = { W: 1200, H: 470 };
+export const BALANCE_SIZE = { W: 1200, H: 530 };
 
 export function drawBalance(x, { name, since, coins, wins, rank, winRank, items = [] }, av, logoImg) {
   const { W, H } = BALANCE_SIZE;
@@ -148,7 +149,7 @@ export function drawBalance(x, { name, since, coins, wins, rank, winRank, items 
   rrect(x, 36, 36, W - 72, H - 72, 36, C.card);
 
   // الصورة والاسم (يمين)
-  avatar(x, av, 1052, 136, 56, C.amber);
+  avatar(x, av, 1052, 136, 56, C.blue);
   txt(x, name, 964, 132, { size: 40, max: 400 });
   if (since) txt(x, since, 964, 170, { size: 20, weight: 'normal', color: C.sub });
 
@@ -162,17 +163,21 @@ export function drawBalance(x, { name, since, coins, wins, rank, winRank, items 
   const tiles = [
     { left: 782, label: 'ترتيب الأغنياء', value: `#${rank}` },
     { left: 433, label: 'الانتصارات', value: fmt(wins) },
-    { left: 84, label: 'ترتيب الأبطال', value: `#${winRank}` },
+    { left: 84, label: 'ترتيب أكثر فوز في الألعاب', value: `#${winRank}` },
   ];
   for (const t of tiles) {
-    rrect(x, t.left, 236, 334, 108, 22, C.fill);
-    txt(x, t.label, t.left + 167, 272, { align: 'center', size: 17, weight: 'normal', color: C.sub });
-    num(x, t.value, t.left + 167, 320, { align: 'center', size: 34 });
+    rrect(x, t.left, 230, 334, 164, 26, C.fill);
+    // يصغّر الخط لين يدخل العنوان كامل (بدل ما ينقص)
+    let ls = 24;
+    x.font = F(ls, 'normal');
+    while (ls > 16 && x.measureText(t.label).width > 300) x.font = F(--ls, 'normal');
+    txt(x, t.label, t.left + 167, 282, { align: 'center', size: ls, weight: 'normal', color: C.sub, max: 300 });
+    num(x, t.value, t.left + 167, 362, { align: 'center', size: 58 });
   }
 
   // المشتريات
   const list = items.length ? items.join('، ') : 'لا شيء بعد';
-  txt(x, `المشتريات: ${list}`, 1116, 392, { size: 18, weight: 'normal', color: C.sub, max: 1030 });
+  txt(x, `المشتريات: ${list}`, 1116, 450, { size: 18, weight: 'normal', color: C.sub, max: 1030 });
 }
 
 // ===================== رأس لوحة الألعاب =====================
@@ -184,7 +189,7 @@ export function drawBanner(x, { name, subtitle, tiles = [] }, av, logoImg) {
   x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
   glow(x, W - 120, 0, 620, 0.16);
 
-  avatar(x, av, 1100, 112, 50, C.amber);
+  avatar(x, av, 1100, 112, 50, C.blue);
   txt(x, name, 1018, 112, { size: 44, max: 720 });
   if (subtitle) txt(x, subtitle, 1018, 152, { size: 22, weight: 'normal', color: C.sub, max: 720 });
   logo(x, logoImg, 64, 44, 110);
