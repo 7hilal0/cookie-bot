@@ -21,6 +21,9 @@ const MAX_REWARDS_PER_HOUR = 10; // حماية من تكرار اللعب لجم
 
 const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// بعد ما تخلص اللعبة، لوحتها تختفي بعد 50 ثانية
+const GAME_GONE_MS = 50_000;
+const vanish = (msg, ms = GAME_GONE_MS) => { const t = setTimeout(() => msg?.delete?.().catch(() => {}), ms); t.unref?.(); };
 const sid = () => crypto.randomBytes(4).toString('hex');
 
 // ----- سقف المكافآت -----
@@ -59,6 +62,32 @@ function useCooldown(uid, key) {
   if (u) return cdMsg(u, CD_NAME[key]);
   cdStart(uid, key);
   return null;
+}
+
+// تهدئة بدون ما تبدأ العد (تستعمل لما التهدئة تبدأ بعد نهاية اللعبة)
+const cdCheck = (uid, key) => {
+  const u = cdUntil(uid, key);
+  return u ? cdMsg(u, CD_NAME[key]) : null;
+};
+const gameCooldown = (uid, game, vsBot) =>
+  game === 'ttt' ? cdCheck(uid, `ttt${vsBot ? 'Bot' : 'Pvp'}`) : useCooldown(uid, `${game}${vsBot ? 'Bot' : 'Pvp'}`);
+
+// ----- كوكي يخسر متعمد: بعد 4 انتصارات متتالية عليه، يبدأ يخسر -----
+const BOT_STREAK = new Map(); // uid -> عدد الانتصارات المتتالية على كوكي
+const THROW_AFTER = 4;
+const botThrows = (uid) => (BOT_STREAK.get(uid) ?? 0) >= THROW_AFTER;
+const botResult = (uid, res) => { // res: 'win' | 'lose' | 'draw'
+  if (res === 'win') BOT_STREAK.set(uid, (BOT_STREAK.get(uid) ?? 0) + 1);
+  else if (res === 'lose') BOT_STREAK.set(uid, 0);
+};
+// حركة كوكي وهو يخسر: ما يسدّ خانة تفوز فيها، وما يفوزش هو
+const winsWith = (b, k, s) => { const t = [...b]; t[k] = s; return Boolean(winLine(t, s)); };
+function throwMove(board) {
+  const free = board.map((v, k) => (v ? null : k)).filter((k) => k !== null);
+  const userWins = free.filter((k) => winsWith(board, k, 'x'));
+  const notWinning = free.filter((k) => !winsWith(board, k, 'o'));
+  const safe = notWinning.filter((k) => !userWins.includes(k));
+  return pick(safe.length ? safe : notWinning.length ? notWinning : free);
 }
 
 // ----- زر «العب مرة ثانية» 🔁 -----
@@ -492,6 +521,7 @@ function endQuiz(g, why, picked = null) {
     ? `🏁 جاوبت صح **${g.streak}** ${g.streak === 1 ? 'سؤال' : 'أسئلة'} ووصلت المستوى **${g.level}** (${LEVELS[g.level - 1][0]})`
     : `🏁 انتهت الجولة بعد **${g.n}** ${g.n === 1 ? 'سؤال' : 'أسئلة'}${g.winners.size ? `\n🏆 ${[...g.winners].map(([u, c]) => `<@${u}> ×${c}`).join(' • ')}` : ''}`;
   const reveal = g.q ? `\n${g.q}\n✅ الجواب: **${g.opts[g.ans]}**` : '';
+  vanish(g.msg);
   return quizEdit(g, {
     content: `${quizHead(g)}\n${why}${reveal}\n\n${sum}\n-# 🔁 تقدر تعيد بعد دقيقة`,
     components: [...(g.q ? [quizRow(g, true, picked)] : []), againRow(`quiz:${g.mode}:${g.owner}`)],
@@ -702,6 +732,7 @@ async function endGroup(cid, why) {
   guessGames.delete(cid);
   const msg = await g.channel.messages.fetch(g.msgId).catch(() => null);
   if (msg) await msg.edit(groupView(g, why)).catch(() => {});
+  vanish(msg);
 }
 
 async function doGroup(i, n) {
@@ -837,6 +868,7 @@ export async function handleGamesInteraction(i) {
         content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} من ${DICE_PER_HOUR} رميات هالساعة`,
         ...no,
       }).catch(() => {});
+      vanish(await i.fetchReply().catch(() => null)); // نتيجة النرد تختفي بعد 50 ثانية
       refreshTop(i.guild).catch(() => {}); // رتبة الأغنى
       return true;
     }
@@ -885,7 +917,7 @@ export async function handleGamesInteraction(i) {
       if (game === 'rps' || game === 'ttt') {
         const vsBot = p2 === 'bot';
         if (![p1, p2].includes(i.user.id)) return void (await i.reply(eph('هذي اللعبة مو لك 🔒 ابدأ لعبتك من /العاب')));
-        const no = useCooldown(i.user.id, `${game}${vsBot ? 'Bot' : 'Pvp'}`);
+        const no = gameCooldown(i.user.id, game, vsBot);
         if (no) return void (await i.reply(no));
         const opp = vsBot ? null : { id: i.user.id === p1 ? p2 : p1 };
         await i.update({ components: withoutAgain(i.message) });
@@ -939,7 +971,7 @@ export async function handleGamesInteraction(i) {
         if (opp.bot) return void (await i.update({ ...pickerView(a), content: 'ما أقدر ألعب مع البوتات 🤖 اختر شخصاً غيره:' }));
         if (opp.id === i.user.id) return void (await i.update({ ...pickerView(a), content: 'تلعب ضد نفسك؟ 😄 اختر شخصاً غيرك:' }));
       }
-      const no = useCooldown(i.user.id, `${a}${opp ? 'Pvp' : 'Bot'}`);
+      const no = gameCooldown(i.user.id, a, !opp);
       if (no) return void (await i.update({ content: no.content, components: [] }));
       const payload = a === 'rps' ? newRps(i.user.id, opp, who(i)) : newTtt(i.user.id, opp, who(i));
       await i.update({ content: 'تم ✅ بدأت اللعبة في القناة', components: [] });
@@ -959,13 +991,16 @@ export async function handleGamesInteraction(i) {
       if (!players.includes(i.user.id)) return void (await i.reply(eph('هذي اللعبة مو لك 🔒')));
       if (g.p2 === 'bot') {
         const mine = arg;
-        const cook = pick(Object.keys(RPS));
+        const cook = botThrows(i.user.id) ? RPS[mine].beats : pick(Object.keys(RPS));
         const w = rpsWinner(mine, cook);
         games.delete(id);
         let text = `<@${i.user.id}> ${RPS[mine].e} ${RPS[mine].n}  ⚔️  **كوكي** ${RPS[cook].e} ${RPS[cook].n}\n`;
         text += w === 0 ? pick(DRAW) : w === 1 ? pick(BOT_LOSE) : pick(BOT_WIN);
+        botResult(i.user.id, w === 1 ? 'win' : w === 0 ? 'draw' : 'lose');
+        const gm = i.message;
         await i.update({ content: text, components: [againRow(`rps:${i.user.id}:bot`)], allowedMentions: { parse: [] } });
-        if (w === 1) await i.followUp({ content: (await reward(i, i.user.id, REWARD.rpsBot)).trim() });
+        vanish(gm);
+        if (w === 1) { const fu = await i.followUp({ content: (await reward(i, i.user.id, REWARD.rpsBot)).trim() }); vanish(fu); }
         return true;
       }
       g.choices[i.user.id] = arg;
@@ -976,8 +1011,10 @@ export async function handleGamesInteraction(i) {
       games.delete(id);
       let text = `<@${g.p1}> ${RPS[x].e} ${RPS[x].n}  ⚔️  <@${g.p2}> ${RPS[y].e} ${RPS[y].n}\n`;
       text += w === 0 ? pick(DRAW) : `🏆 الفائز: <@${w === 1 ? g.p1 : g.p2}>`;
+      const gm = i.message;
       await i.update({ content: text, components: [againRow(`rps:${g.p1}:${g.p2}`)], allowedMentions: { parse: [] } });
-      if (w !== 0) await i.followUp({ content: (await reward(i, w === 1 ? g.p1 : g.p2, REWARD.rpsPvp)).trim() });
+      vanish(gm);
+      if (w !== 0) { const fu = await i.followUp({ content: (await reward(i, w === 1 ? g.p1 : g.p2, REWARD.rpsPvp)).trim() }); vanish(fu); }
       return true;
     }
 
@@ -999,15 +1036,20 @@ export async function handleGamesInteraction(i) {
         if (draw) text += pick(DRAW);
         else if (winnerId === 'bot') text += pick(BOT_WIN);
         else text += vsBot ? pick(BOT_LOSE) : `🏆 الفائز: <@${winnerId}>`;
+        if (vsBot) botResult(g.x, draw ? 'draw' : winnerId === 'bot' ? 'lose' : 'win');
+        cdStart(g.x, vsBot ? 'tttBot' : 'tttPvp'); // التهدئة تبدأ بعد ما تخلص اللعبة (فاز أو خسر)
+        if (!vsBot) cdStart(g.o, 'tttPvp');
+        const gm = i.message;
         await i.update({ content: text, components: [...tttRows(id, g.board, true, line ?? []), againRow(`ttt:${g.x}:${g.o}`)], allowedMentions: { parse: [] } });
-        if (!draw && winnerId !== 'bot') await i.followUp({ content: (await reward(i, winnerId, vsBot ? REWARD.tttBot : REWARD.tttPvp)).trim() });
+        vanish(gm);
+        if (!draw && winnerId !== 'bot') { const fu = await i.followUp({ content: (await reward(i, winnerId, vsBot ? REWARD.tttBot : REWARD.tttPvp)).trim() }); vanish(fu); }
       };
       let line = winLine(g.board, g.turn);
       if (line) return void (await finish(g.turn, line));
       if (g.board.every(Boolean)) return void (await finish(null));
       g.turn = g.turn === 'x' ? 'o' : 'x';
       if (vsBot) {
-        g.board[botMove(g.board)] = 'o';
+        g.board[botThrows(g.x) ? throwMove(g.board) : botMove(g.board)] = 'o';
         line = winLine(g.board, 'o');
         if (line) return void (await finish('o', line));
         if (g.board.every(Boolean)) return void (await finish(null));
