@@ -776,7 +776,9 @@ const isRoom = (ch, ...names) => {
   const words = normRoom(ch?.name).split(/[^\u0600-\u06FFa-zA-Z]+/).filter(Boolean).map((w) => w.toLowerCase());
   return words.some((w) => names.map(normRoom).includes(w));
 };
-const NO_GAMES_ROOM = (ch) => isRoom(ch, 'عام');            // الألعاب ممنوعة هنا
+// روم الشات العام: الألعاب ممنوعة فيه (بالاسم: عام / العام / عامة، أو بالـID مباشرة)
+const NO_GAMES_CHANNEL_IDS = ['1251478698901901382'];
+const NO_GAMES_ROOM = (ch) => NO_GAMES_CHANNEL_IDS.includes(String(ch?.id)) || isRoom(ch, 'عام', 'العام', 'عامه', 'العامه');
 const CHAT_ROOM = (ch) => isRoom(ch, 'الشات', 'شات');       // مسموحة بس نطلب منهم ينتقلو لروم الألعاب
 
 const chanOf = async (i) => i.channel ?? (await i.client.channels.fetch(i.channelId));
@@ -810,6 +812,8 @@ export async function handleGamesInteraction(i) {
     const [kind, a, b] = (i.customId ?? '').split(':');
     if (!kind?.startsWith('gm_')) return false;
     if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
+    // في روم العام: أي لعبة ممنوعة (ما عدا زر الإلغاء)
+    if (kind !== 'gm_cancel' && NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph('الألعاب ما تتلعبش في روم **العام** 🤐 روح لروم **العاب** 🎮')));
     gc();
 
     // ===== فوكه 🍒 =====
