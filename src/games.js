@@ -10,6 +10,7 @@ import { renderGamesBanner } from './toppic.js';
 import { signToken, avatarPath } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
 import { SYMBOLS } from './slot-core.js';
+import { generate } from './ai.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
 // الفوز يعطي كوكز وانتصارات (ويحرّك رتبة بطل الألعاب)
@@ -27,6 +28,34 @@ const canReward = (uid) => {
   rewardLog.set(uid, l);
   return l.length < MAX_REWARDS_PER_HOUR;
 };
+// ----- فترة التهدئة لكل لعبة (على حسب جائزتها) -----
+// كل 50 Cs = دقيقة: 100 → 2 د، 150 → 3 د، 200 → 4 د، 250 → 5 د، 300 → 6 د
+const cdMin = (key) => Math.max(1, Math.round(REWARD[key] / 50));
+const cooldowns = new Map(); // `${uid}:${key}` -> وقت انتهاء التهدئة
+const cdUntil = (uid, key) => {
+  const t = cooldowns.get(`${uid}:${key}`) ?? 0;
+  return t > Date.now() ? t : 0;
+};
+const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + cdMin(key) * 60_000);
+const cdMsg = (until, name) =>
+  eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:R>`);
+const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال' };
+// يرجّع رسالة رفض لو اللعبة لسا تهدّأ، أو null ويبدأ التهدئة
+function useCooldown(uid, key) {
+  const u = cdUntil(uid, key);
+  if (u) return cdMsg(u, CD_NAME[key]);
+  cdStart(uid, key);
+  return null;
+}
+
+// ----- زر «العب مرة ثانية» 🔁 -----
+const againRow = (spec) =>
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`gm_again:${spec}`).setLabel('العب مرة ثانية').setEmoji('🔁').setStyle(ButtonStyle.Success)
+  );
+const withoutAgain = (m) =>
+  (m?.components ?? []).filter((r) => !r.components?.some((c) => c.customId?.startsWith('gm_again')));
+
 async function reward(i, uid, coins) {
   if (!canReward(uid)) return '\n(وصلت حد المكافآت لهذي الساعة ⏳)';
   rewardLog.get(uid).push(Date.now());
@@ -123,6 +152,48 @@ const QUIZ = [
   ['ما أقرب نجم إلى الأرض؟', ['الشعرى', 'الشمس', 'القطب', 'سيريوس'], 1],
 ];
 
+// ----- أسئلة جديدة من الذكاء الاصطناعي (والقائمة فوق احتياط لو فشل) -----
+const TOPICS = ['جغرافيا', 'علوم', 'حيوانات', 'رياضيات سهلة', 'تاريخ قديم', 'فضاء', 'رياضة', 'أكل وطبخ', 'تقنية وألعاب فيديو', 'لغة عربية', 'جسم الإنسان', 'اختراعات', 'أعلام ودول', 'طبيعة ونباتات'];
+const recentQ = []; // آخر الأسئلة عشان ما تتكرر
+const remember = (q) => { recentQ.push(q); if (recentQ.length > 40) recentQ.shift(); };
+const shuffleQ = (q, opts, ans) => {
+  const order = opts.map((_, k) => k).sort(() => Math.random() - 0.5);
+  return [q, order.map((k) => opts[k]), order.indexOf(ans)];
+};
+
+async function aiQuestion() {
+  const system = 'أنت تكتب أسئلة مسابقات ثقافة عامة بالعربية البسيطة لسيرفر ديسكورد. السؤال قصير وواضح، وجوابه معروف ومؤكد ولا خلاف عليه. تجنّب السياسة والدين والأحداث الجارية والأرقام التي تتغير. أجب بـ JSON فقط بدون أي نص آخر.';
+  const prompt = `اكتب سؤالاً واحداً جديداً في مجال: ${pick(TOPICS)}.
+4 خيارات قصيرة (كل خيار أقل من 40 حرف)، واحد فقط صحيح، والخيارات الغلط معقولة.
+لا تكرر ولا تشابه هذه الأسئلة: ${recentQ.slice(-25).join(' | ') || 'لا يوجد'}
+الشكل: {"q": "السؤال", "options": ["أ", "ب", "ج", "د"], "answer": رقم الخيار الصحيح من 0 إلى 3}`;
+  const txt = await Promise.race([
+    generate(system, [{ role: 'user', text: prompt }]),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 12_000)),
+  ]);
+  const j = JSON.parse(String(txt).match(/\{[\s\S]*\}/)?.[0] ?? 'null');
+  const q = String(j?.q ?? '').trim();
+  const opts = Array.isArray(j?.options) ? j.options.map((o) => String(o).trim()) : [];
+  const ans = Number(j?.answer);
+  const ok = q && q.length <= 200 && opts.length === 4 && opts.every((o) => o && o.length <= 80)
+    && new Set(opts).size === 4 && Number.isInteger(ans) && ans >= 0 && ans <= 3 && !recentQ.includes(q);
+  if (!ok) throw new Error('سؤال غير صالح');
+  return [q, opts, ans];
+}
+
+async function nextQuestion() {
+  let item;
+  try {
+    item = await aiQuestion();
+  } catch (e) {
+    console.warn('[games] سؤال الذكاء فشل، نستعمل القائمة:', e?.message ?? e);
+    const fresh = QUIZ.filter(([q]) => !recentQ.includes(q));
+    item = pick(fresh.length ? fresh : QUIZ);
+  }
+  remember(item[0]);
+  return shuffleQ(...item);
+}
+
 // ===================== الحالات في الذاكرة =====================
 const games = new Map(); // id -> { type, ... }
 
@@ -196,13 +267,13 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
   }
   container
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs`, 'rps', ButtonStyle.Primary))
+    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs • ⏳ ${cdMin('rpsBot')}-${cdMin('rpsPvp')} د`, 'rps', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs`, 'ttt', ButtonStyle.Primary))
+    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs • ⏳ ${cdMin('tttBot')}-${cdMin('tttPvp')} د`, 'ttt', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs`, 'guess', ButtonStyle.Success))
+    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ⏳ ${cdMin('guess')} د`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'سؤال عام في القناة، وأول من يجاوب صح يفوز.', `${REWARD.quiz} Cs`, 'quiz', ButtonStyle.Success));
+    .addSectionComponents(item('🧠', 'سؤال', 'سؤال جديد كل مرة يكتبه ذكاء كوكي 🤖، وأول من يجاوب صح في القناة يفوز.', `${REWARD.quiz} Cs • ⏳ ${cdMin('quiz')} د`, 'quiz', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
   const arcade = arcadeUrl();
   if (arcade) {
@@ -293,7 +364,7 @@ function newTtt(p1, opp, w) {
 }
 
 async function sendQuiz(i, ch) {
-  const [q, opts, ans] = pick(QUIZ);
+  const [q, opts, ans] = await nextQuestion();
   const id = sid();
   const g = { type: 'quiz', q, opts, ans, answered: new Set(), done: false, at: Date.now() };
   games.set(id, g);
@@ -317,7 +388,7 @@ async function sendQuiz(i, ch) {
     if (g.done) return;
     g.done = true;
     games.delete(id);
-    msg.edit({ content: `⌛ انتهى الوقت! الجواب: **${opts[ans]}**`, components: [g.row(true, true)] }).catch(() => {});
+    msg.edit({ content: `⌛ انتهى الوقت! الجواب: **${opts[ans]}**`, components: [g.row(true, true), againRow('quiz')] }).catch(() => {});
   }, 40_000);
 }
 
@@ -372,13 +443,15 @@ function soloView(g, uid, state = 'play') {
         : `الرقم السري بين **${g.lo}** و **${g.hi}**\nباقي لك **${left}** من ${SOLO_MAX} محاولات${tip}`
     )
     .addFields({ name: 'تخميناتك', value: hist });
-  return { content: '', embeds: [e], components: state === 'play' ? [guessBtn(`gm_solobtn:${uid}`)] : [] };
+  return { content: '', embeds: [e], components: state === 'play' ? [guessBtn(`gm_solobtn:${uid}`)] : [againRow(`gsolo:${uid}`)] };
 }
 
 function soloStart(i) {
   const k = `${i.channelId}:${i.user.id}`;
   let g = soloGames.get(k);
   if (!g || Date.now() - g.at > SOLO_TTL) {
+    const no = useCooldown(i.user.id, 'guess');
+    if (no) return i.reply(no);
     g = { secret: 1 + Math.floor(Math.random() * 100), tries: 0, lo: 1, hi: 100, log: [], at: Date.now(), w: who(i) };
     soloGames.set(k, g);
   }
@@ -419,12 +492,17 @@ function groupView(g, done = false) {
     )
     .addFields({ name: `آخر التخمينات (${g.tries})`, value: hist })
     .setFooter({ text: `الجائزة ${REWARD.guess} Cs` });
-  return { content: '', embeds: [e], components: done ? [] : [guessBtn()] };
+  return { content: '', embeds: [e], components: done ? [againRow('ggroup')] : [guessBtn()] };
 }
 
-async function groupStart(i) {
+async function groupStart(i, again = false) {
   const cur = guessGames.get(i.channelId);
-  if (cur && Date.now() < cur.endAt) return i.update({ content: 'فيه لعبة جماعية شغالة في هذي القناة الحين 👥', components: [] });
+  if (cur && Date.now() < cur.endAt) {
+    const busy = 'فيه لعبة جماعية شغالة في هذي القناة الحين 👥';
+    return again ? i.reply(eph(busy)) : i.update({ content: busy, components: [] });
+  }
+  const no = useCooldown(i.user.id, 'guess');
+  if (no) return i.reply(no);
   const g = {
     secret: 1 + Math.floor(Math.random() * 100), lo: 1, hi: 100, log: [], tries: 0,
     users: new Map(), endAt: Date.now() + GROUP_MS, channel: i.channel, msgId: null, timer: null, w: who(i),
@@ -433,6 +511,7 @@ async function groupStart(i) {
   g.timer = setTimeout(() => endGroup(i.channelId, 'time'), GROUP_MS);
   const msg = await i.channel.send(groupView(g));
   g.msgId = msg.id;
+  if (again) return i.update({ components: [] }); // نشيل زر الإعادة من اللعبة القديمة
   return i.update({ content: 'بدأت اللعبة الجماعية 👥', components: [] });
 }
 
@@ -565,6 +644,34 @@ export async function handleGamesInteraction(i) {
       return true;
     }
 
+    // ===== 🔁 العب مرة ثانية =====
+    if (kind === 'gm_again') {
+      const [, game, p1, p2] = i.customId.split(':');
+      if (game === 'quiz') {
+        const no = useCooldown(i.user.id, 'quiz');
+        if (no) return void (await i.reply(no));
+        await i.update({ components: withoutAgain(i.message) });
+        return void (await sendQuiz(i, await chanOf(i)));
+      }
+      if (game === 'gsolo') {
+        if (i.user.id !== p1) return void (await i.reply(eph('هذي لعبة ثانية 🔒')));
+        return void (await soloStart(i));
+      }
+      if (game === 'ggroup') return void (await groupStart(i, true));
+      if (game === 'rps' || game === 'ttt') {
+        const vsBot = p2 === 'bot';
+        if (![p1, p2].includes(i.user.id)) return void (await i.reply(eph('هذي اللعبة مو لك 🔒 ابدأ لعبتك من /العاب')));
+        const no = useCooldown(i.user.id, `${game}${vsBot ? 'Bot' : 'Pvp'}`);
+        if (no) return void (await i.reply(no));
+        const opp = vsBot ? null : { id: i.user.id === p1 ? p2 : p1 };
+        await i.update({ components: withoutAgain(i.message) });
+        const payload = game === 'rps' ? newRps(i.user.id, opp, who(i)) : newTtt(i.user.id, opp, who(i));
+        await (await chanOf(i)).send(payload);
+        return true;
+      }
+      return true;
+    }
+
     // ===== أزرار اللوحة (لصاحبها فقط) =====
     if (kind === 'gm_menu' || kind === 'gm_cancel') {
       const owner = kind === 'gm_menu' ? b : a;
@@ -581,11 +688,15 @@ export async function handleGamesInteraction(i) {
         return void (await closePanel());
       }
       if (a === 'quiz') {
+        const no = useCooldown(i.user.id, 'quiz');
+        if (no) return void (await i.reply(no));
         await i.deferUpdate();
         await closePanel();
         return void (await sendQuiz(i, await chanOf(i)));
       }
       if (a === 'guess') {
+        const u = cdUntil(i.user.id, 'guess');
+        if (u) return void (await i.reply(cdMsg(u, CD_NAME.guess)));
         await i.reply({ content: 'اختار طور اللعب 🔢', components: [modeRow(owner)], flags: MessageFlags.Ephemeral });
         return void (await closePanel());
       }
@@ -605,6 +716,8 @@ export async function handleGamesInteraction(i) {
         if (opp.bot) return void (await i.update({ ...pickerView(a), content: 'ما أقدر ألعب مع البوتات 🤖 اختر شخصاً غيره:' }));
         if (opp.id === i.user.id) return void (await i.update({ ...pickerView(a), content: 'تلعب ضد نفسك؟ 😄 اختر شخصاً غيرك:' }));
       }
+      const no = useCooldown(i.user.id, `${a}${opp ? 'Pvp' : 'Bot'}`);
+      if (no) return void (await i.update({ content: no.content, components: [] }));
       const payload = a === 'rps' ? newRps(i.user.id, opp, who(i)) : newTtt(i.user.id, opp, who(i));
       await i.update({ content: 'تم ✅ بدأت اللعبة في القناة', components: [] });
       await (await chanOf(i)).send(payload);
@@ -628,7 +741,7 @@ export async function handleGamesInteraction(i) {
         games.delete(id);
         let text = `<@${i.user.id}> ${RPS[mine].e} ${RPS[mine].n}  ⚔️  **كوكي** ${RPS[cook].e} ${RPS[cook].n}\n`;
         text += w === 0 ? pick(DRAW) : w === 1 ? pick(BOT_LOSE) : pick(BOT_WIN);
-        await i.update({ content: text, components: [], allowedMentions: { parse: [] } });
+        await i.update({ content: text, components: [againRow(`rps:${i.user.id}:bot`)], allowedMentions: { parse: [] } });
         if (w === 1) await i.followUp({ content: (await reward(i, i.user.id, REWARD.rpsBot)).trim() });
         return true;
       }
@@ -640,7 +753,7 @@ export async function handleGamesInteraction(i) {
       games.delete(id);
       let text = `<@${g.p1}> ${RPS[x].e} ${RPS[x].n}  ⚔️  <@${g.p2}> ${RPS[y].e} ${RPS[y].n}\n`;
       text += w === 0 ? pick(DRAW) : `🏆 الفائز: <@${w === 1 ? g.p1 : g.p2}>`;
-      await i.update({ content: text, components: [], allowedMentions: { parse: [] } });
+      await i.update({ content: text, components: [againRow(`rps:${g.p1}:${g.p2}`)], allowedMentions: { parse: [] } });
       if (w !== 0) await i.followUp({ content: (await reward(i, w === 1 ? g.p1 : g.p2, REWARD.rpsPvp)).trim() });
       return true;
     }
@@ -663,7 +776,7 @@ export async function handleGamesInteraction(i) {
         if (draw) text += pick(DRAW);
         else if (winnerId === 'bot') text += pick(BOT_WIN);
         else text += vsBot ? pick(BOT_LOSE) : `🏆 الفائز: <@${winnerId}>`;
-        await i.update({ content: text, components: tttRows(id, g.board, true, line ?? []), allowedMentions: { parse: [] } });
+        await i.update({ content: text, components: [...tttRows(id, g.board, true, line ?? []), againRow(`ttt:${g.x}:${g.o}`)], allowedMentions: { parse: [] } });
         if (!draw && winnerId !== 'bot') await i.followUp({ content: (await reward(i, winnerId, vsBot ? REWARD.tttBot : REWARD.tttPvp)).trim() });
       };
       let line = winLine(g.board, g.turn);
@@ -696,7 +809,7 @@ export async function handleGamesInteraction(i) {
       }
       g.done = true;
       games.delete(id);
-      await i.update({ content: `🧠 **${g.q}**\n✅ <@${i.user.id}> جاوب صح: **${g.opts[g.ans]}** 🎉`, components: [g.row(true, true)], allowedMentions: { parse: [] } });
+      await i.update({ content: `🧠 **${g.q}**\n✅ <@${i.user.id}> جاوب صح: **${g.opts[g.ans]}** 🎉`, components: [g.row(true, true), againRow('quiz')], allowedMentions: { parse: [] } });
       await i.followUp({ content: (await reward(i, i.user.id, REWARD.quiz)).trim() });
       return true;
     }
