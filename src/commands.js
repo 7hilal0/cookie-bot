@@ -57,6 +57,9 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('الوان').setDescription('🛡️ أنزّل لوحة ألوان الأسماء في روم (للإدارة)').setDMPermission(false)
     .addChannelOption((o) => o.setName('الروم').setDescription('الروم اللي تنزل فيه اللوحة (الافتراضي: هذا الروم)').addChannelTypes(ChannelType.GuildText).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('القوانين').setDescription('🛡️ انشر قوانين السيرفر + GIF ترحيب أنمي في روم القوانين (للإدارة)').setDMPermission(false)
+    .addChannelOption((o) => o.setName('الروم').setDescription('اختياري: الروم (الافتراضي: الروم اللي اسمه فيه قوانين)').addChannelTypes(ChannelType.GuildText).setRequired(false)),
   new SlashCommandBuilder().setName('تجربة_ترحيب').setDescription('🛡️ أرسل بطاقة ترحيب تجريبية في روم الترحيب (للإدارة)').setDMPermission(false),
   new SlashCommandBuilder().setName('مساعدة').setDescription('قائمة الأوامر'),
   new SlashCommandBuilder().setName('العاب').setDescription('لوحة الألعاب: اختر لعبتك بالأزرار 🎮').setDMPermission(false),
