@@ -778,6 +778,8 @@ const isRoom = (ch, ...names) => {
 };
 // روم الشات العام: الألعاب ممنوعة فيه (بالاسم: عام / العام / عامة، أو بالـID مباشرة)
 const NO_GAMES_CHANNEL_IDS = ['1251478698901901382'];
+const GAMES_ROOM_ID = '1274284113343283220'; // روم العاب (الرابط يظهر قابل للنقر)
+const GAMES_ROOM = `<#${GAMES_ROOM_ID}>`;
 const NO_GAMES_ROOM = (ch) => NO_GAMES_CHANNEL_IDS.includes(String(ch?.id)) || isRoom(ch, 'عام', 'العام', 'عامه', 'العامه');
 const CHAT_ROOM = (ch) => isRoom(ch, 'الشات', 'شات');       // مسموحة بس نطلب منهم ينتقلو لروم الألعاب
 
@@ -788,14 +790,14 @@ export async function handleGamesInteraction(i) {
     if (i.isChatInputCommand()) {
       if (i.commandName !== 'العاب') return false;
       if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
-      if (NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph('الألعاب ما تتلعبش في روم **العام** 🤐 روح لروم **العاب** 🎮')));
+      if (NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph(`الألعاب ما تتلعبش في روم **العام** 🤐 روح لروم ${GAMES_ROOM} 🎮`)));
       const pName = i.member?.displayName ?? i.user.displayName ?? i.user.username;
       const pAvatar = (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 });
       // نرسم صورة الرأس أولاً (تأخذ لحظة) — لو فشلت نرجع للرأس النصي القديم
       await i.deferReply();
       const banner = await panelBanner(i.user.id, pName, pAvatar, i.guild);
       await i.editReply(panel(i.user.id, pName, pAvatar, i.guild, banner));
-      if (CHAT_ROOM(i.channel)) await i.followUp(eph('🎮 تقدر تلعب هنا، بس روم **العاب** أحسن باش الشات يبقى نضيف 🍪'));
+      if (CHAT_ROOM(i.channel)) await i.followUp(eph(`🎮 تقدر تلعب هنا، بس روم ${GAMES_ROOM} أحسن باش الشات يبقى نضيف 🍪`));
       // تختفي اللوحة لو ما اخترت لعبة خلال 3 دقايق
       const m = await i.fetchReply().catch(() => null);
       if (m) {
@@ -813,7 +815,7 @@ export async function handleGamesInteraction(i) {
     if (!kind?.startsWith('gm_')) return false;
     if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
     // في روم العام: أي لعبة ممنوعة (ما عدا زر الإلغاء)
-    if (kind !== 'gm_cancel' && NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph('الألعاب ما تتلعبش في روم **العام** 🤐 روح لروم **العاب** 🎮')));
+    if (kind !== 'gm_cancel' && NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph(`الألعاب ما تتلعبش في روم **العام** 🤐 روح لروم ${GAMES_ROOM} 🎮`)));
     gc();
 
     // ===== فوكه 🍒 =====
