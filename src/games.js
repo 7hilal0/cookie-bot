@@ -143,9 +143,10 @@ const panelTimers = new Map(); // messageId -> مؤقت الحذف
 const arcadeUrl = () =>
   process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
 
-// إيموجي كيس الكوكيز (emoji_55) من سيرفر اللوحة نفسه فقط (ما نبحث في سيرفرات ثانية، عشان ما نجيب إيموجي بنفس الاسم من غير سيرفر)
+// إيموجي كيس الكوكيز (13، أو emoji_55 القديم) من سيرفر اللوحة نفسه فقط (ما نبحث في سيرفرات ثانية، عشان ما نجيب إيموجي بنفس الاسم من غير سيرفر)
 function bagEmoji(guild) {
-  const e = guild?.emojis?.cache?.find((x) => x.name === 'emoji_55' && x.available !== false);
+  const find = (n) => guild?.emojis?.cache?.find((x) => x.name === n && x.available !== false);
+  const e = find('13') ?? find('emoji_55'); // الأولوية للنسخة الجديدة اسمها 13
   return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : '🎁';
 }
 
