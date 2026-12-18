@@ -495,11 +495,12 @@ export async function handleGamesInteraction(i) {
     // ===== النرد 🎲 =====
     if (kind === 'gm_dice') {
       if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
-      clearTimeout(panelTimers.get(i.message?.id)); panelTimers.delete(i.message?.id);
       const r = rollDice(i.guild.id, i.user.id, DICE_COOLDOWN);
       if (!r.ok) return void (await i.reply(eph(`🎲 النرد يحتاج يبرد شوي! ارمِه مرة ثانية <t:${Math.ceil((Date.now() + r.left) / 1000)}:R> ⏳`)));
+      clearTimeout(panelTimers.get(i.message?.id)); panelTimers.delete(i.message?.id);
       const no = { allowedMentions: { parse: [] } };
       await i.reply({ content: `🎲 <@${i.user.id}> رمى النرد… 🌀`, ...no });
+      i.message?.delete().catch(() => {}); // تختفي اللوحة بعد الرمي (مثل بقية الألعاب)
       await new Promise((res) => setTimeout(res, 1300));
       const jackpot = r.prize === 1000;
       await i.editReply({
