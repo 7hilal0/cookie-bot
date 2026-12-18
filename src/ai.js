@@ -11,6 +11,8 @@ const PROVIDER = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
 const MAX_HISTORY = 20;
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+// نموذج احتياطي يُجرَّب إذا كان النموذج الأساسي مضغوطاً (503)
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || '';
 const CLAUDE_MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
 // حد زمني: 5 رسائل لكل مستخدم كل دقيقة
@@ -44,9 +46,23 @@ export function resetHistory(channelId) {
   history.delete(channelId);
 }
 
-async function askGemini(system, msgs, json = false) {
+// شكل الرد المطلوب من Gemini (يمنع الـ JSON المكسور)
+const REPLY_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    reply: { type: 'STRING', nullable: true },
+    mood_change: { type: 'INTEGER' },
+    facts: { type: 'ARRAY', items: { type: 'OBJECT', properties: { about: { type: 'STRING' }, fact: { type: 'STRING' } } } },
+    mom_terms: { type: 'ARRAY', items: { type: 'OBJECT', properties: { term: { type: 'STRING' }, meaning: { type: 'STRING' } } } },
+    asked: { type: 'BOOLEAN' },
+    gif: { type: 'STRING', nullable: true },
+  },
+  required: ['reply', 'mood_change'],
+};
+
+async function askGemini(system, msgs, json = false, model = GEMINI_MODEL) {
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY ?? '' },
@@ -56,7 +72,7 @@ async function askGemini(system, msgs, json = false) {
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }],
         })),
-        generationConfig: { maxOutputTokens: 1000, ...(json ? { responseMimeType: 'application/json' } : {}) },
+        generationConfig: { maxOutputTokens: 1000, ...(json ? { responseMimeType: 'application/json', responseSchema: REPLY_SCHEMA } : {}) },
       }),
     }
   );
@@ -89,12 +105,14 @@ async function askClaude(system, msgs) {
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
 // يعيد المحاولة عند ضغط/تعطل مؤقت من الخدمة (503 وأخواتها)
 export async function generate(system, msgs, json = false) {
-  const delays = [1500, 3500];
+  const delays = [2000, 5000];
   for (let attempt = 0; ; attempt++) {
+    // في آخر محاولة نجرب النموذج الاحتياطي إن وُجد
+    const model = attempt === delays.length && GEMINI_FALLBACK_MODEL ? GEMINI_FALLBACK_MODEL : GEMINI_MODEL;
     try {
-      return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json);
+      return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json, model);
     } catch (e) {
-      const retryable = [500, 502, 503, 504].includes(e?.status);
+      const retryable = [429, 500, 502, 503, 504].includes(e?.status);
       if (!retryable || attempt >= delays.length) throw e;
       console.warn(`[ai] ${e.status}، إعادة المحاولة ${attempt + 1}...`);
       await new Promise((r) => setTimeout(r, delays[attempt]));
@@ -150,9 +168,14 @@ const ACTIONS = [
   [W('اركض|run'), 'anime running'],
   [W('gif|جيف|قيف|جف'), 'funny'],
 ];
+// يُعتبر طلب حركة فقط إذا بدأت الرسالة بالفعل (بعد "كوكي" أو "يا" اختيارياً)
+// وليست نفياً أو سؤالاً، مثل: "لا تضحك" أو "ليش تبكي؟" أو "هل ترقص؟"
+const NEGATION = /^(لا|ما|ليش|لماذا|ليه|هل|مو|مب|don'?t|why|do you)(\s|$)/i;
 function actionGif(text) {
-  const t = String(text ?? '');
-  for (const [re, q] of ACTIONS) if (re.test(t)) return q;
+  let t = String(text ?? '').trim().replace(/^(يا\s+)?(كوكي|cookie)[\s،,]*/i, '').replace(/^يا\s+/, '');
+  if (!t || NEGATION.test(t) || /[؟?]\s*$/.test(t)) return null;
+  const head = t.split(/\s+/).slice(0, 2).join(' '); // أول كلمتين فقط
+  for (const [re, q] of ACTIONS) if (re.test(head)) return q;
   return null;
 }
 
@@ -169,9 +192,23 @@ function parseOutput(raw) {
     const m = raw.match(/\{[\s\S]*\}/);
     if (m) obj = tryParse(m[0]);
   }
-  if (!obj || typeof obj !== 'object') return { reply: raw.trim(), mood: 0, facts: [], momTerms: [], asked: false };
+  if (!obj || typeof obj !== 'object') {
+    // JSON مقطوع أو مكسور: نحاول نطلع نص الرد فقط، ولا نعرض JSON للأعضاء أبداً
+    const m = raw.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    const looksJson = /^\s*[{\[]/.test(raw);
+    const reply = m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').trim() : looksJson ? null : raw.trim();
+    console.warn('[ai] رد غير صالح من النموذج:', raw.slice(0, 200));
+    return { reply: reply || null, mood: 0, facts: [], momTerms: [], asked: false, gif: null };
+  }
   const reply = typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : null;
   return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts, momTerms: obj.mom_terms, asked: obj.asked === true, gif: typeof obj.gif === 'string' && obj.gif.trim() ? obj.gif.trim() : null };
+}
+
+// سطر في سجل Railway لكل محادثة، لمراجعة الردود وتحسينها لاحقاً (يُطفأ بـ CHAT_LOG=0)
+function logChat(user, text, reply, gif, error, mood = 0) {
+  if (process.env.CHAT_LOG === '0') return;
+  const cut = (s) => (s == null ? null : String(s).replace(/\s+/g, ' ').slice(0, 300));
+  console.log('[chat] ' + JSON.stringify({ who: user.name, role: user.role, msg: cut(text), reply: cut(reply), gif: gif ?? null, mood, error: error ?? null }));
 }
 
 // user = { id, username, name, role: 'dad' | 'mom' | 'user' }
@@ -179,7 +216,9 @@ function parseOutput(raw) {
 export async function chat(channelId, user, text) {
   const profile = getUser(user);
   const msgs = history.get(channelId) ?? [];
-  msgs.push({ role: 'user', text: `${user.name}: ${text}` });
+  const userMsg = { role: 'user', text: `${user.name}: ${text}` };
+  msgs.push(userMsg);
+  history.set(channelId, msgs);
   while (msgs.length > MAX_HISTORY) msgs.shift();
   while (msgs.length && msgs[0].role !== 'user') msgs.shift(); // لازم تبدأ برسالة مستخدم
 
@@ -194,9 +233,13 @@ export async function chat(channelId, user, text) {
 
   let out;
   try {
-    out = parseOutput((await generate(system, msgs, true)) || '');
+    // نسخة ثابتة من المحادثة: رسائل الآخرين التي تصل أثناء الانتظار لا تخرّب الطلب
+    // (كان هذا يسبب خطأ 400: Requests ending with a model turn)
+    out = parseOutput((await generate(system, [...msgs], true)) || '');
   } catch (e) {
-    msgs.pop(); // لا نحتفظ برسالة فشلت
+    const idx = msgs.indexOf(userMsg); // نحذف رسالتنا نحن فقط
+    if (idx !== -1) msgs.splice(idx, 1);
+    logChat(user, text, null, null, e?.status ?? 'error');
     throw e;
   }
 
@@ -210,10 +253,12 @@ export async function chat(channelId, user, text) {
   // الأب والأم والعمة دائماً يُرد عليهم
   if (!out.reply && user.role !== 'user' && !out.gif) out.reply = '🤍';
 
-  msgs.push({ role: 'assistant', text: out.reply ?? (out.gif ? '(أرسلت GIF)' : '(سكتّ ولم أرد)') });
-  history.set(channelId, msgs);
-  const actionReq = actionGif(text) !== null; // طلب حركة: الـ GIF هو الرد كله
+  // الرد يوضع مباشرة بعد رسالة الشخص (حتى لو وصلت رسائل أخرى أثناء الانتظار)
+  const at = msgs.indexOf(userMsg);
+  msgs.splice(at === -1 ? msgs.length : at + 1, 0, { role: 'assistant', text: out.reply ?? (out.gif ? '(أرسلت GIF)' : '(سكتّ ولم أرد)') });
+  const actionReq = actionGif(text) !== null; // طلب حركة صريح: الـ GIF هو الرد كله
   const gif = gifEnabled() ? await searchGif(out.gif ?? actionGif(text)) : null;
+  logChat(user, text, out.reply, out.gif ?? actionGif(text), null, out.mood);
   if (!out.reply && !gif) return null;
   const keepText = out.reply && !(actionReq && gif);
   return { text: keepText ? out.reply.slice(0, 1900) : '', gif };
