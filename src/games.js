@@ -200,7 +200,7 @@ function panel(ownerId, name, avatarUrl, guild) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 🍒 فوكه\nماكينة حظ 3×3: حط الفلوس اللي تبيها، وكل فاكهة تدبّل رهانك على حسبها: ${SYMBOLS.map((y) => y.s + '×' + y.x).join(' ')}. الفوز والخسارة بالحظ 🎰\n-# ${GIFT} من ×0.6 إلى ×100 من رهانك`))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 🍒 فوكه\nماكينة حظ 3×3: حط الفلوس اللي تبيها، وكل فاكهة تدبّل رهانك على حسبها: ${SYMBOLS.map((y) => y.s + '×' + y.x).join(' ')}. 3 لفّات كل ساعة، والفوز والخسارة بالحظ 🎰\n-# ${GIFT} من ×0.6 إلى ×100 من رهانك`))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_slotopen:${ownerId}`).setLabel('العب').setEmoji('🍒').setStyle(ButtonStyle.Danger))
     );
   container

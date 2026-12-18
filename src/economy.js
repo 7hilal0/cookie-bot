@@ -97,15 +97,28 @@ export function chessSettle(gid, { roomId, winnerId = null, prize = 0 }) {
 export const refreshTop = async (guild) => announce(null, await syncTop(guild));
 
 // ===== فوكه 🍒 (ماكينة الحظ): الخصم والربح في خطوة وحدة بدون await =====
+// 3 لفّات، وبعدها الماكينة تهدّأ ساعة. العدّاد يرجع من الصفر لو ما لعبت ساعة كاملة.
+export const SLOT_SPINS = 3, SLOT_COOLDOWN = 3600_000;
+export function slotCooldown(gid, uid) {
+  const u = db.guilds[gid]?.users?.[uid];
+  const left = (u?.slotUntil ?? 0) - Date.now();
+  return left > 0 ? left : 0;
+}
 export function playSlots(gid, uid, bet, spinFn) {
   bet = Math.floor(Number(bet));
   if (!(bet > 0)) return { ok: false, error: 'bad' };
-  const u = U(G(gid), uid);
+  const u = U(G(gid), uid), now = Date.now();
+  if ((u.slotUntil ?? 0) > now) return { ok: false, error: 'cool', left: u.slotUntil - now };
   if (u.coins < bet) return { ok: false, error: 'funds', coins: u.coins };
+  if (now - (u.slotLast ?? 0) > SLOT_COOLDOWN) u.slotN = 0; // ساعة بدون لعب: نبدأ من جديد
   const r = spinFn(bet); // { grid, wins, payout }
   u.coins += r.payout - bet;
+  u.slotLast = now;
+  u.slotN = (u.slotN ?? 0) + 1;
+  let coolUntil = 0, spinsLeft = SLOT_SPINS - u.slotN;
+  if (u.slotN >= SLOT_SPINS) { u.slotUntil = coolUntil = now + SLOT_COOLDOWN; u.slotN = 0; spinsLeft = 0; }
   save();
-  return { ok: true, ...r, bet, coins: u.coins };
+  return { ok: true, ...r, bet, coins: u.coins, spinsLeft, coolUntil };
 }
 
 // ===== النرد 🎲: ستة وجوه، الأخير (1000) أندر شوي من الباقي =====

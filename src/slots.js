@@ -2,7 +2,7 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
   ModalBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
-import { fmt, getStats, playSlots, refreshTop } from './economy.js';
+import { fmt, getStats, playSlots, refreshTop, slotCooldown, SLOT_SPINS } from './economy.js';
 import { SYMBOLS, PAIR, MIN_BET, MAX_BET, spin } from './slot-core.js';
 
 // ===== فوكه 🍒: واجهة ديسكورد =====
@@ -46,6 +46,8 @@ function frame({ uid, bet, grid, locked }) {
   return `🎰 **فوكه** — <@${uid}> • الرهان: **${fmt(bet)}**\n\n${rows.join('\n')}`;
 }
 
+const coolMsg = (until) => `🍒 خلصت لفّاتك الثلاث، والماكينة تهدّأ ساعة ⏳ ترجع تلعب <t:${Math.ceil(until / 1000)}:R>`;
+
 function finalText(uid, r) {
   const { bet, grid, wins, payout, coins } = r;
   const net = payout - bet;
@@ -59,7 +61,7 @@ function finalText(uid, r) {
     : payout === bet ? '🤝 رجع لك رهانك بالضبط'
     : payout > 0 ? `😅 رجع لك ${fmt(payout)} (صافي -${num(-net)})`
     : `💸 خسرت ${fmt(bet)}`;
-  return `${frame({ uid, bet, grid, locked: 3 })}\n\n${lines}\n\n${sum}\n💰 رصيدك: ${fmt(coins)}\n-# ${PAYTABLE}`;
+  return `${frame({ uid, bet, grid, locked: 3 })}\n\n${lines}\n\n${sum}\n💰 رصيدك: ${fmt(coins)}\n${r.coolUntil ? coolMsg(r.coolUntil) : `🎟️ باقي لك ${r.spinsLeft} من ${SLOT_SPINS} لفّات`}\n-# ${PAYTABLE}`;
 }
 
 function buttons(uid, bet, coins) {
@@ -80,6 +82,7 @@ async function runSpin(i, bet, mode, done) {
   if (bet > MAX_BET) return void (await i.reply(eph(`أعلى رهان ${num(MAX_BET)} 🍒`)));
   if (busy.has(uid) || Date.now() - (lastSpin.get(uid) ?? 0) < SPIN_GAP) return void (await i.reply(eph('على مهلك، استنى اللفة تخلص 🎰')));
   const r = playSlots(i.guild.id, uid, bet, spin);
+  if (!r.ok && r.error === 'cool') return void (await i.reply(eph(coolMsg(Date.now() + r.left))));
   if (!r.ok) return void (await i.reply(eph(r.error === 'funds' ? `رصيدك ${fmt(r.coins)} وما يكفي لرهان ${fmt(bet)} 😕` : 'رهان غير صالح')));
 
   busy.add(uid);
@@ -89,7 +92,7 @@ async function runSpin(i, bet, mode, done) {
     if (mode === 'reply') done?.(i.message); // تختفي لوحة الألعاب بعد الاختيار
     for (const k of [1, 2]) { await sleep(750); await i.editReply(f(k)).catch(() => {}); }
     await sleep(750);
-    await i.editReply({ content: finalText(uid, r), components: buttons(uid, bet, r.coins), ...NO_PING });
+    await i.editReply({ content: finalText(uid, r), components: r.coolUntil ? [] : buttons(uid, bet, r.coins), ...NO_PING });
   } catch (e) {
     console.error('[slots]', e?.message ?? e);
   } finally {
@@ -107,6 +110,10 @@ async function runSpin(i, bet, mode, done) {
 export async function handleSlots(i, done) {
   const [kind, owner, c] = i.customId.split(':');
   if (i.user.id !== owner) return void (await i.reply(eph('هذي اللعبة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
+  if (kind === 'gm_slotopen' || kind === 'gm_slotnew') {
+    const left = slotCooldown(i.guild.id, owner); // لا نفتح خانة الرهان لو الماكينة مهدّأة
+    if (left) return void (await i.reply(eph(coolMsg(Date.now() + left))));
+  }
   if (kind === 'gm_slotopen') return void (await i.showModal(betModal(`gm_slotmodal:${owner}:p`)));
   if (kind === 'gm_slotnew') return void (await i.showModal(betModal(`gm_slotmodal:${owner}:r`)));
   if (kind === 'gm_slotstop') return void (await i.update({ components: [] }));
