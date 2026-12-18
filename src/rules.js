@@ -1,4 +1,6 @@
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { EmbedBuilder, MessageFlags } from 'discord.js';
 import { searchGif } from './gif.js';
 import { isBotAdmin } from './perms.js';
 
@@ -62,18 +64,44 @@ async function gifPool() {
   return [...new Set(results.filter(Boolean))];
 }
 
-// تبديل الـGIF في رسالة القوانين كل 10 ثواني
-function rotate(msg, pool) {
+// الحالة تتحفظ في ملف، عشان لو البوت عاود يشتغل (نشر تحديث مثلاً) التبديل يكمل
+const STATE_FILE = path.join(process.env.DATA_DIR || './data', 'rules-gif.json');
+const saveState = (st) => {
+  try { fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true }); fs.writeFileSync(STATE_FILE, JSON.stringify(st)); }
+  catch (e) { console.warn('[rules] تعذر حفظ الحالة:', e?.message ?? e); }
+};
+const clearState = () => { try { fs.rmSync(STATE_FILE, { force: true }); } catch {} };
+
+// تبديل الـGIF في رسالة القوانين كل 10 ثواني، لمدة ساعة من وقت البداية
+function rotate(msg, pool, startedAt = Date.now()) {
   const key = msg.channelId;
   clearInterval(rotations.get(key));
-  let k = 0;
-  const stop = () => { clearInterval(timer); rotations.delete(key); };
-  const timer = setInterval(() => {
-    k++;
-    if (k * ROTATE_MS >= ROTATE_FOR_MS) return stop();
+  const until = startedAt + ROTATE_FOR_MS;
+  saveState({ channelId: msg.channelId, messageId: msg.id, pool, startedAt, until });
+  const stop = () => { clearInterval(timer); rotations.delete(key); clearState(); };
+  const tick = () => {
+    if (Date.now() >= until) return stop();
+    const k = Math.floor((Date.now() - startedAt) / ROTATE_MS); // نفس الصورة حسب الوقت، حتى بعد الاستئناف
     msg.edit({ embeds: rulesRowEmbed(pool[k % pool.length]) }).catch(stop); // الرسالة انحذفت؟ نوقف
-  }, ROTATE_MS);
+  };
+  const timer = setInterval(tick, ROTATE_MS);
   rotations.set(key, timer);
+}
+
+// عند تشغيل البوت: إذا فيه تبديل ما خلصش، نكمّله
+export async function resumeRules(client) {
+  let st;
+  try { st = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return; }
+  if (!st?.pool?.length || st.until <= Date.now()) return clearState();
+  try {
+    const ch = await client.channels.fetch(st.channelId);
+    const msg = await ch.messages.fetch(st.messageId);
+    rotate(msg, st.pool, st.startedAt);
+    console.log('[rules] رجّعت تبديل الـGIF في القوانين');
+  } catch (e) {
+    console.warn('[rules] تعذر استئناف التبديل:', e?.message ?? e);
+    clearState();
+  }
 }
 
 // أمر الإدارة: /القوانين ينشر القوانين + GIF أنمي (يتبدل كل 10 ثواني لمدة ساعة)
