@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AttachmentBuilder } from 'discord.js';
+import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
+import { searchGif } from './gif.js';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
 import { isBotAdmin } from './perms.js';
 import { buildPalette, makeMapper, encodeGif } from './gif-encoder.js';
@@ -172,9 +173,57 @@ async function sendWelcome(member, channel) {
   });
 }
 
+// ===== ترحيب جماعي كل 30 دقيقة: GIF + رسالة قصيرة + منشن لكل اللي دخلوا =====
+const BATCH_MS = 30 * 60_000;
+const pending = new Map(); // guildId -> Set(memberId)
+const BATCH_LINES = [
+  'أهلاً وسهلاً بالأعضاء الجدد! نورتوا السيرفر 🍪🤍',
+  'يا هلا بالجدد! حياكم الله بيننا، وإذا تحتاجون شي منشنوا كوكي 🍪',
+  'نورتونا يا جماعة! السيرفر صار أحلى فيكم ✨🍪',
+  'مرحبا بالعيلة الجديدة! اقعدوا وارتاحوا وجربوا /العاب 🎮🍪',
+];
+const GIF_QUERIES = ['anime welcome', 'anime wave hello', 'welcome party anime', 'anime happy greeting'];
+const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+
+async function flushBatch(client) {
+  for (const [gid, ids] of pending) {
+    pending.delete(gid);
+    try {
+      const guild = client.guilds.cache.get(gid);
+      if (!guild) continue;
+      // اللي لسا في السيرفر بس (لو أحد دخل وطلع ما نمنشنه)
+      const here = [...ids].filter((id) => guild.members.cache.has(id));
+      if (!here.length) continue;
+      const chId = process.env.BATCH_WELCOME_CHANNEL_ID;
+      const ch = (chId && guild.channels.cache.get(chId)) || welcomeChannel(guild);
+      if (!ch) { console.warn('[welcome] ما لقيت روم للترحيب الجماعي'); continue; }
+      const gif = await searchGif(rnd(GIF_QUERIES));
+      // ديسكورد يحب الرسائل القصيرة: 25 منشن بالرسالة
+      for (let k = 0; k < here.length; k += 25) {
+        const part = here.slice(k, k + 25);
+        await ch.send({
+          content: `${k === 0 ? rnd(BATCH_LINES) + '\n' : ''}${part.map((id) => `<@${id}>`).join(' ')}`,
+          embeds: k === 0 && gif ? [new EmbedBuilder().setColor(0x3b82f6).setImage(gif)] : [],
+          allowedMentions: { users: part },
+        });
+      }
+      console.log(`[welcome] ترحيب جماعي بـ ${here.length} عضو في ${guild.name}`);
+    } catch (err) {
+      console.error('[welcome] فشل الترحيب الجماعي:', err);
+    }
+  }
+}
+
+export function startBatchWelcome(client) {
+  const t = setInterval(() => flushBatch(client).catch(() => {}), BATCH_MS);
+  t.unref?.();
+}
+
 // عضو جديد
 export async function handleMemberAdd(member) {
   if (member.user.bot) return;
+  if (!pending.has(member.guild.id)) pending.set(member.guild.id, new Set());
+  pending.get(member.guild.id).add(member.id); // ينضاف للترحيب الجماعي الجاي
   try {
     const ch = welcomeChannel(member.guild);
     if (!ch) return console.warn('[welcome] ما لقيت روم الترحيب');

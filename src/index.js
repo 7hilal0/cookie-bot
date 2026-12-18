@@ -10,7 +10,7 @@ import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
 import { startWeb } from './web.js';
 import { makeArcadeBridge } from './chess-invite.js';
-import { handleMemberAdd, handleWelcomeInteraction } from './welcome.js';
+import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './welcome.js';
 import { handleModeration } from './moderation.js';
 import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
@@ -75,6 +75,7 @@ const client = new Client({
 
 client.once(Events.ClientReady, async (c) => {
   console.log(`البوت شغال: ${c.user.tag} 🚀`);
+  startBatchWelcome(c); // ترحيب جماعي كل 30 دقيقة
   try {
     // تسجيل أوامر / تلقائياً عند كل تشغيل
     await c.application.commands.set(commands);
