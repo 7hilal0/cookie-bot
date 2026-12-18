@@ -1,6 +1,6 @@
 import { createCanvas } from '@napi-rs/canvas';
 
-// إيموجي العملة :Cs: — الأولوية لإيموجي السيرفر اسمه Cs، وإلا إيموجي التطبيق
+// إيموجي العملة — الأولوية لإيموجي السيرفر emoji_55 (كيس الكوكيز) ثم Cs، وإلا إيموجي التطبيق
 let appTag = null, appUrl = null;
 let guildTag = null, guildUrl = null;
 export const csEmoji = () => guildTag ?? appTag ?? '🍪';
@@ -19,7 +19,9 @@ function drawIcon() {
 }
 
 function refreshGuild(client) {
-  const em = client.emojis.cache.find((e) => e.name?.toLowerCase() === 'cs' && e.guild && e.available !== false);
+  // الأولوية: كيس الكوكيز (emoji_55) ثم Cs القديم
+  const ok = (e) => e.guild && e.available !== false;
+  const em = ['emoji_55', 'cs'].map((n) => client.emojis.cache.find((e) => e.name?.toLowerCase() === n && ok(e))).find(Boolean);
   guildTag = em ? `<${em.animated ? 'a' : ''}:${em.name}:${em.id}>` : null;
   guildUrl = em ? em.imageURL({ extension: 'png', size: 128 }) : null;
   console.log('[emoji] Cs =', csEmoji());
