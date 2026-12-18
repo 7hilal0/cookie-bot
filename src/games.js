@@ -738,6 +738,16 @@ async function doGroup(i, n) {
   return i.reply(ephem({ content: `✅ سجّلت تخمينك **${n}** (باقي لك ${u.tokens} من ${GROUP_PER})` }));
 }
 
+// ----- أماكن الألعاب -----
+// اسم الروم يتقارن بالكلمات (بدون إيموجي ولا رموز، والهمزات موحّدة)
+const normRoom = (t) => String(t ?? '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه');
+const isRoom = (ch, ...names) => {
+  const words = normRoom(ch?.name).split(/[^\u0600-\u06FFa-zA-Z]+/).filter(Boolean).map((w) => w.toLowerCase());
+  return words.some((w) => names.map(normRoom).includes(w));
+};
+const NO_GAMES_ROOM = (ch) => isRoom(ch, 'عام');            // الألعاب ممنوعة هنا
+const CHAT_ROOM = (ch) => isRoom(ch, 'الشات', 'شات');       // مسموحة بس نطلب منهم ينتقلو لروم الألعاب
+
 const chanOf = async (i) => i.channel ?? (await i.client.channels.fetch(i.channelId));
 
 export async function handleGamesInteraction(i) {
@@ -745,12 +755,14 @@ export async function handleGamesInteraction(i) {
     if (i.isChatInputCommand()) {
       if (i.commandName !== 'العاب') return false;
       if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
+      if (NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph('الألعاب ما تتلعبش في روم **العام** 🤐 روح لروم **العاب** 🎮')));
       const pName = i.member?.displayName ?? i.user.displayName ?? i.user.username;
       const pAvatar = (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 });
       // نرسم صورة الرأس أولاً (تأخذ لحظة) — لو فشلت نرجع للرأس النصي القديم
       await i.deferReply();
       const banner = await panelBanner(i.user.id, pName, pAvatar, i.guild);
       await i.editReply(panel(i.user.id, pName, pAvatar, i.guild, banner));
+      if (CHAT_ROOM(i.channel)) await i.followUp(eph('🎮 تقدر تلعب هنا، بس روم **العاب** أحسن باش الشات يبقى نضيف 🍪'));
       // تختفي اللوحة لو ما اخترت لعبة خلال 3 دقايق
       const m = await i.fetchReply().catch(() => null);
       if (m) {
