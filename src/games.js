@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
   ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, ThumbnailBuilder,
+  MediaGalleryBuilder, MediaGalleryItemBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { awardWin, fmt, getStats, rollDice, refreshTop } from './economy.js';
+import { renderGamesBanner } from './toppic.js';
 import { signToken, avatarPath } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
 import { SYMBOLS } from './slot-core.js';
@@ -152,20 +154,47 @@ function bagEmoji(guild) {
   return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : '🎁';
 }
 
-function panel(ownerId, name, avatarUrl, guild) {
+// صورة رأس اللوحة (الاسم والصورة والرصيد) بستايل آيفون — null لو فشل الرسم
+async function panelBanner(ownerId, name, avatarUrl, guild) {
+  try {
+    const { coins, wins } = getStats(guild.id, ownerId);
+    const used = (rewardLog.get(ownerId) ?? []).filter((t) => Date.now() - t < 3600_000).length;
+    return await renderGamesBanner({
+      name,
+      subtitle: 'لوحة الألعاب • اختر لعبة واربح كوكز',
+      avatarUrl,
+      tiles: [
+        { label: 'رصيدك', value: `${Math.round(coins).toLocaleString('en')} Cs`, accent: true },
+        { label: 'انتصاراتك', value: Number(wins || 0).toLocaleString('en') },
+        { label: 'مكافآت باقية هالساعة', value: `${Math.max(0, MAX_REWARDS_PER_HOUR - used)} / ${MAX_REWARDS_PER_HOUR}` },
+      ],
+    });
+  } catch (e) {
+    console.error('[games] تعذر رسم رأس اللوحة:', e?.message ?? e);
+    return null;
+  }
+}
+
+function panel(ownerId, name, avatarUrl, guild, banner = null) {
   const { coins, wins } = getStats(guild.id, ownerId);
   const GIFT = bagEmoji(guild);
   const item = (emoji, name, desc, reward, id, style) =>
     new SectionBuilder()
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${emoji} ${name}\n${desc}\n-# ${GIFT} ${reward}`))
       .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_menu:${id}:${ownerId}`).setLabel('العب').setStyle(style));
-  const container = new ContainerBuilder()
-    .setAccentColor(0xe67e22)
-    .addSectionComponents(
+  const container = new ContainerBuilder().setAccentColor(0xe8b24a);
+  if (banner) {
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://games.png').setDescription(`لوحة ألعاب ${name}`))
+    );
+  } else {
+    container.addSectionComponents(
       new SectionBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${name}\n🎮 لوحة الألعاب — اختر لعبة وابدأ، والفوز يعطيك كوكز 🍪\n💰 رصيدك: **${fmt(coins)}** • 🏆 انتصاراتك: **${wins}**`))
         .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl))
-    )
+    );
+  }
+  container
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs`, 'rps', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
@@ -209,7 +238,9 @@ function panel(ownerId, name, avatarUrl, guild) {
     .addActionRowComponents(
       new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger))
     );
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  const out = { components: [container], flags: MessageFlags.IsComponentsV2 };
+  if (banner) out.files = [{ attachment: banner, name: 'games.png' }];
+  return out;
 }
 
 // اختيار الخصم (رسالة تظهر لك أنت فقط)
@@ -455,12 +486,12 @@ export async function handleGamesInteraction(i) {
     if (i.isChatInputCommand()) {
       if (i.commandName !== 'العاب') return false;
       if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
-      await i.reply(panel(
-        i.user.id,
-        i.member?.displayName ?? i.user.displayName ?? i.user.username,
-        (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 }),
-        i.guild
-      ));
+      const pName = i.member?.displayName ?? i.user.displayName ?? i.user.username;
+      const pAvatar = (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 });
+      // نرسم صورة الرأس أولاً (تأخذ لحظة) — لو فشلت نرجع للرأس النصي القديم
+      await i.deferReply();
+      const banner = await panelBanner(i.user.id, pName, pAvatar, i.guild);
+      await i.editReply(panel(i.user.id, pName, pAvatar, i.guild, banner));
       // تختفي اللوحة لو ما اخترت لعبة خلال 3 دقايق
       const m = await i.fetchReply().catch(() => null);
       if (m) {

@@ -5,7 +5,7 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
-import { csEmoji, csEmojiUrl } from './cs-emoji.js';
+import { csEmoji } from './cs-emoji.js';
 import { renderTop, renderBalance } from './toppic.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
@@ -225,8 +225,8 @@ async function topMessage(guild, kind) {
   );
   const png = await renderTop({
     title: kind === 'rich' ? 'توب الأغنياء' : 'توب الأبطال',
+    subtitle: kind === 'rich' ? 'أغنى أعضاء السيرفر' : 'أكثر الأعضاء فوزاً في الألعاب',
     unit: kind === 'rich' ? CUR_SHORT : 'فوز',
-    accent: kind === 'rich' ? '#f1c40f' : '#e67e22',
     rows: data,
   });
   const text = g.top[kind].failed
@@ -285,8 +285,9 @@ export async function handleEconomyInteraction(i) {
         const m = i.guild.members.cache.get(target.id) ?? (await i.guild.members.fetch(target.id).catch(() => null));
         const png = await renderBalance({
           name: m?.displayName ?? target.username,
+          since: m?.joinedAt ? `عضو منذ ${m.joinedAt.getFullYear()}` : null,
           avatarUrl: (m ?? target).displayAvatarURL({ extension: 'png', size: 256 }),
-          coins: u.coins, wins: u.wins, rank, winRank, items: owned, emojiUrl: csEmojiUrl(),
+          coins: u.coins, wins: u.wins, rank, winRank, items: owned,
         });
         return void (await i.editReply({ files: [{ attachment: png, name: 'balance.png' }] }));
       }
