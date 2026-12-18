@@ -54,7 +54,7 @@ const cdUntil = (uid, key) => {
 };
 const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + CD_MS[key]);
 const cdMsg = (until, name) =>
-  eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:R>`);
+  eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:T>`);
 const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال' };
 // يرجّع رسالة رفض لو اللعبة لسا تهدّأ، أو null ويبدأ التهدئة
 function useCooldown(uid, key) {
@@ -859,7 +859,7 @@ export async function handleGamesInteraction(i) {
       if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
       const r = rollDice(i.guild.id, i.user.id, DICE_COOLDOWN);
       if (!r.ok) {
-        const at = `<t:${Math.ceil((Date.now() + r.left) / 1000)}:R>`;
+        const at = `<t:${Math.ceil((Date.now() + r.left) / 1000)}:T>`;
         return void (await i.reply(eph(r.limit
           ? `🎲 خلصت رمياتك الـ${DICE_PER_HOUR} في هالساعة! ترجع ترمي ${at} ⏳`
           : `🎲 النرد يحتاج يبرد شوي! ارمِه مرة ثانية ${at} ⏳`)));
