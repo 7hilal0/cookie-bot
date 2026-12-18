@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
   ContainerBuilder, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, ThumbnailBuilder,
@@ -30,7 +32,8 @@ const canReward = (uid) => {
 };
 // ----- فترة التهدئة لكل لعبة (على حسب جائزتها) -----
 // كل 50 Cs = دقيقة: 100 → 2 د، 150 → 3 د، 200 → 4 د، 250 → 5 د، 300 → 6 د
-const cdMin = (key) => Math.max(1, Math.round(REWARD[key] / 50));
+const CD_FIXED = { quiz: 1 }; // الأسئلة: دقيقة وحدة (وتبدأ بعد ما تخلص الجولة)
+const cdMin = (key) => CD_FIXED[key] ?? Math.max(1, Math.round(REWARD[key] / 50));
 const cooldowns = new Map(); // `${uid}:${key}` -> وقت انتهاء التهدئة
 const cdUntil = (uid, key) => {
   const t = cooldowns.get(`${uid}:${key}`) ?? 0;
@@ -152,20 +155,51 @@ const QUIZ = [
   ['ما أقرب نجم إلى الأرض؟', ['الشعرى', 'الشمس', 'القطب', 'سيريوس'], 1],
 ];
 
-// ----- أسئلة جديدة من الذكاء الاصطناعي (والقائمة فوق احتياط لو فشل) -----
-const TOPICS = ['جغرافيا', 'علوم', 'حيوانات', 'رياضيات سهلة', 'تاريخ قديم', 'فضاء', 'رياضة', 'أكل وطبخ', 'تقنية وألعاب فيديو', 'لغة عربية', 'جسم الإنسان', 'اختراعات', 'أعلام ودول', 'طبيعة ونباتات'];
-const recentQ = []; // آخر الأسئلة عشان ما تتكرر
-const remember = (q) => { recentQ.push(q); if (recentQ.length > 40) recentQ.shift(); };
-const shuffleQ = (q, opts, ans) => {
+// ----- أسئلة جديدة من الذكاء الاصطناعي المربوط بكوكي (والقائمة فوق احتياط لو فشل) -----
+const TOPICS = ['جغرافيا', 'علوم', 'حيوانات', 'رياضيات', 'تاريخ قديم', 'فضاء', 'رياضة', 'أكل وطبخ', 'تقنية وألعاب فيديو', 'لغة عربية', 'جسم الإنسان', 'اختراعات', 'أعلام ودول', 'طبيعة ونباتات', 'أنمي وكرتون', 'فيزياء', 'كيمياء', 'عواصم', 'بحار ومحيطات', 'معالم مشهورة'];
+// الصعوبة تزيد مع كل جواب صح
+const LEVELS = [
+  ['سهل جداً', 'سؤال سهل جداً يعرفه طفل'],
+  ['سهل', 'سؤال سهل يعرفه أغلب الناس'],
+  ['متوسط', 'سؤال متوسط يحتاج ثقافة عامة'],
+  ['صعب', 'سؤال صعب يعرفه المهتمون فقط'],
+  ['صعب جداً', 'سؤال صعب جداً بتفاصيل دقيقة، والخيارات الغلط قريبة جداً من الصح'],
+  ['خبير', 'سؤال للخبراء فقط، معلومة نادرة لكن مؤكدة، والخيارات متشابهة جداً'],
+];
+const MAX_LEVEL = LEVELS.length;
+
+// الأسئلة اللي طلعت قبل تنحفظ في ملف عشان ما تتكرر حتى بعد ما يعيد البوت تشغيله
+const SEEN_FILE = path.join(process.env.DATA_DIR || './data', 'quiz-seen.json');
+const norm = (q) => String(q).replace(/[\s؟?!.،,:"'«»()-]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+let seenList = [];
+try { seenList = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')); } catch {}
+const seen = new Set(seenList.map(norm));
+let saveTimer = null;
+function remember(q) {
+  if (seen.has(norm(q))) return;
+  seen.add(norm(q));
+  seenList.push(q);
+  if (seenList.length > 3000) seen.delete(norm(seenList.shift()));
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(SEEN_FILE), { recursive: true });
+      fs.writeFileSync(SEEN_FILE, JSON.stringify(seenList));
+    } catch (e) { console.warn('[quiz] تعذر حفظ الأسئلة:', e?.message ?? e); }
+  }, 2000);
+}
+const shuffleQ = ([q, opts, ans]) => {
   const order = opts.map((_, k) => k).sort(() => Math.random() - 0.5);
   return [q, order.map((k) => opts[k]), order.indexOf(ans)];
 };
 
-async function aiQuestion() {
+async function aiQuestion(level) {
+  const [lname, ldesc] = LEVELS[level - 1];
   const system = 'أنت تكتب أسئلة مسابقات ثقافة عامة بالعربية البسيطة لسيرفر ديسكورد. السؤال قصير وواضح، وجوابه معروف ومؤكد ولا خلاف عليه. تجنّب السياسة والدين والأحداث الجارية والأرقام التي تتغير. أجب بـ JSON فقط بدون أي نص آخر.';
   const prompt = `اكتب سؤالاً واحداً جديداً في مجال: ${pick(TOPICS)}.
+مستوى الصعوبة: ${lname} (${level} من ${MAX_LEVEL}) — ${ldesc}.
 4 خيارات قصيرة (كل خيار أقل من 40 حرف)، واحد فقط صحيح، والخيارات الغلط معقولة.
-لا تكرر ولا تشابه هذه الأسئلة: ${recentQ.slice(-25).join(' | ') || 'لا يوجد'}
+لا تكرر ولا تشابه هذه الأسئلة: ${seenList.slice(-30).join(' | ') || 'لا يوجد'}
 الشكل: {"q": "السؤال", "options": ["أ", "ب", "ج", "د"], "answer": رقم الخيار الصحيح من 0 إلى 3}`;
   const txt = await Promise.race([
     generate(system, [{ role: 'user', text: prompt }]),
@@ -176,22 +210,24 @@ async function aiQuestion() {
   const opts = Array.isArray(j?.options) ? j.options.map((o) => String(o).trim()) : [];
   const ans = Number(j?.answer);
   const ok = q && q.length <= 200 && opts.length === 4 && opts.every((o) => o && o.length <= 80)
-    && new Set(opts).size === 4 && Number.isInteger(ans) && ans >= 0 && ans <= 3 && !recentQ.includes(q);
+    && new Set(opts).size === 4 && Number.isInteger(ans) && ans >= 0 && ans <= 3;
   if (!ok) throw new Error('سؤال غير صالح');
+  if (seen.has(norm(q))) throw new Error('سؤال مكرر');
   return [q, opts, ans];
 }
 
-async function nextQuestion() {
-  let item;
-  try {
-    item = await aiQuestion();
-  } catch (e) {
-    console.warn('[games] سؤال الذكاء فشل، نستعمل القائمة:', e?.message ?? e);
-    const fresh = QUIZ.filter(([q]) => !recentQ.includes(q));
+// يجيب سؤال جديد (يحاول مع الذكاء مرتين، وبعدها القائمة الاحتياطية)
+async function nextQuestion(level) {
+  let item = null;
+  for (let t = 0; t < 2 && !item; t++) {
+    try { item = await aiQuestion(level); } catch (e) { console.warn('[quiz] سؤال الذكاء فشل:', e?.message ?? e); }
+  }
+  if (!item) {
+    const fresh = QUIZ.filter(([q]) => !seen.has(norm(q)));
     item = pick(fresh.length ? fresh : QUIZ);
   }
   remember(item[0]);
-  return shuffleQ(...item);
+  return shuffleQ(item);
 }
 
 // ===================== الحالات في الذاكرة =====================
@@ -273,7 +309,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ⏳ ${cdMin('guess')} د`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'سؤال جديد كل مرة يكتبه ذكاء كوكي 🤖، وأول من يجاوب صح في القناة يفوز.', `${REWARD.quiz} Cs • ⏳ ${cdMin('quiz')} د`, 'quiz', ButtonStyle.Success));
+    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${cdMin('quiz')} د`, 'quiz', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
   const arcade = arcadeUrl();
   if (arcade) {
@@ -363,34 +399,167 @@ function newTtt(p1, opp, w) {
   };
 }
 
-async function sendQuiz(i, ch) {
-  const [q, opts, ans] = await nextQuestion();
-  const id = sid();
-  const g = { type: 'quiz', q, opts, ans, answered: new Set(), done: false, at: Date.now() };
-  games.set(id, g);
-  g.row = (dis = false, reveal = false) =>
-    new ActionRowBuilder().addComponents(
-      ...opts.map((o, k) =>
-        new ButtonBuilder()
-          .setCustomId(`gm_q:${id}:${k}`)
-          .setLabel(o.slice(0, 80))
-          .setStyle(reveal && k === ans ? ButtonStyle.Success : ButtonStyle.Secondary)
-          .setDisabled(dis)
-      )
-    );
-  const msg = await ch.send({
-    content: `🧠 **سؤال** (بدأه <@${i.user.id}>): ${q}\n⏱️ أول من يجاوب صح يفوز بـ ${fmt(REWARD.quiz)} (40 ثانية)`,
-    embeds: [header(who(i), '🧠 سؤال')],
-    components: [g.row()],
+// ===================== لعبة الأسئلة: فردي وجماعي =====================
+// فردي: 20 ثانية لكل سؤال، لو جاوبت صح تكمّل لسؤال أصعب، ولو غلطت تخلص الجولة
+// جماعي: 30 ثانية لكل سؤال، أول من يجاوب صح يفوز، ويجي سؤال أصعب تلقائياً
+const QUIZ_TIME = { solo: 20_000, group: 30_000 };
+const QUIZ_TICK = { solo: 2_000, group: 3_000 };
+const GROUP_MAX_Q = 10; // أقصى عدد أسئلة في الجولة الجماعية
+const CONTINUE_WAIT = 60_000; // وقت ضغط «كمّل» قبل ما تخلص الجولة
+const quizReward = (level) => REWARD.quiz + (level - 1) * 50;
+const quizRuns = new Map(); // solo: `s:${uid}` | group: `g:${channelId}` -> id
+
+function timeBar(left, total) {
+  const cells = 10;
+  const full = Math.max(0, Math.ceil((left / total) * cells));
+  const c = left / total > 0.5 ? '🟩' : left / total > 0.25 ? '🟨' : '🟥';
+  return `${c.repeat(full)}${'⬛'.repeat(cells - full)} **${Math.max(0, Math.ceil(left / 1000))}** ث`;
+}
+
+function quizHead(g) {
+  return `🧠 **سؤال ${g.n}** • المستوى ${g.level}/${MAX_LEVEL}: **${LEVELS[g.level - 1][0]}**${g.streak ? ` • 🔥 ${g.streak}` : ''}`;
+}
+
+function quizRow(g, reveal = false, picked = null) {
+  return new ActionRowBuilder().addComponents(
+    ...g.opts.map((o, k) =>
+      new ButtonBuilder()
+        .setCustomId(`gm_q:${g.id}:${g.n}:${k}`)
+        .setLabel(o.slice(0, 80))
+        .setStyle(reveal && k === g.ans ? ButtonStyle.Success : reveal && k === picked ? ButtonStyle.Danger : ButtonStyle.Secondary)
+        .setDisabled(reveal)
+    )
+  );
+}
+
+function quizAskView(g) {
+  const left = g.endAt - Date.now();
+  const who = g.mode === 'solo'
+    ? `-# 👤 فردي: <@${g.owner}> بس يجاوب • الصح يعطي ${fmt(quizReward(g.level))} ويكمّلك لسؤال أصعب`
+    : `-# 👥 جماعي: أول من يجاوب صح يفوز بـ ${fmt(quizReward(g.level))} • كل واحد له محاولة وحدة`;
+  return `${quizHead(g)}\n## ${g.q}\n⏱️ ${timeBar(left, QUIZ_TIME[g.mode])}\n${who}`;
+}
+
+// كل التعديلات على رسالة اللعبة تمشي بالدور عشان ما يكتب العدّاد فوق النتيجة
+function quizEdit(g, payload) {
+  g.chain = g.chain.then(() => (typeof payload === 'function' ? payload() : payload))
+    .then((p) => (p ? g.msg.edit(p) : null))
+    .catch(() => {});
+  return g.chain;
+}
+
+function stopTimers(g) {
+  clearInterval(g.tick);
+  clearTimeout(g.timer);
+  clearTimeout(g.waitTimer);
+}
+
+async function askNext(g) {
+  g.phase = 'loading';
+  g.n++;
+  const [q, opts, ans] = await (g.prefetch ?? nextQuestion(g.level));
+  g.prefetch = g.level < MAX_LEVEL ? nextQuestion(g.level + 1) : nextQuestion(g.level); // نجهّز اللي بعده من الحين
+  Object.assign(g, { q, opts, ans, answered: new Set(), phase: 'ask', endAt: Date.now() + QUIZ_TIME[g.mode] });
+  await quizEdit(g, { content: quizAskView(g), embeds: [g.embed], components: [quizRow(g)], allowedMentions: { parse: [] } });
+  const qn = g.n;
+  g.tick = setInterval(() => {
+    quizEdit(g, () => (g.phase === 'ask' && g.n === qn ? { content: quizAskView(g) } : null));
+  }, QUIZ_TICK[g.mode]);
+  g.timer = setTimeout(() => {
+    if (g.phase !== 'ask' || g.n !== qn) return;
+    endQuiz(g, '⌛ انتهى الوقت!');
+  }, QUIZ_TIME[g.mode]);
+}
+
+function endQuiz(g, why, picked = null) {
+  stopTimers(g);
+  g.phase = 'done';
+  games.delete(g.id);
+  quizRuns.delete(g.runKey);
+  cdStart(g.owner, 'quiz'); // التهدئة (دقيقة) تبدأ بعد ما تخلص الجولة
+  const sum = g.mode === 'solo'
+    ? `🏁 جاوبت صح **${g.streak}** ${g.streak === 1 ? 'سؤال' : 'أسئلة'} ووصلت المستوى **${g.level}** (${LEVELS[g.level - 1][0]})`
+    : `🏁 انتهت الجولة بعد **${g.n}** ${g.n === 1 ? 'سؤال' : 'أسئلة'}${g.winners.size ? `\n🏆 ${[...g.winners].map(([u, c]) => `<@${u}> ×${c}`).join(' • ')}` : ''}`;
+  const reveal = g.q ? `\n${g.q}\n✅ الجواب: **${g.opts[g.ans]}**` : '';
+  return quizEdit(g, {
+    content: `${quizHead(g)}\n${why}${reveal}\n\n${sum}\n-# 🔁 تقدر تعيد بعد دقيقة`,
+    components: [...(g.q ? [quizRow(g, true, picked)] : []), againRow(`quiz:${g.mode}:${g.owner}`)],
     allowedMentions: { parse: [] },
   });
-  setTimeout(() => {
-    if (g.done) return;
-    g.done = true;
-    games.delete(id);
-    msg.edit({ content: `⌛ انتهى الوقت! الجواب: **${opts[ans]}**`, components: [g.row(true, true), againRow('quiz')] }).catch(() => {});
-  }, 40_000);
 }
+
+async function startQuiz(i, ch, mode) {
+  const runKey = mode === 'solo' ? `s:${i.user.id}` : `g:${ch.id}`;
+  if (quizRuns.has(runKey)) return eph(mode === 'solo' ? 'عندك جولة أسئلة شغالة الحين 🧠' : 'فيه جولة أسئلة جماعية شغالة في هذي القناة 👥');
+  const u = cdUntil(i.user.id, 'quiz');
+  if (u) return cdMsg(u, CD_NAME.quiz);
+  const id = sid();
+  const w = who(i);
+  const g = {
+    type: 'quiz', id, mode, owner: i.user.id, runKey, level: 1, streak: 0, n: 0,
+    winners: new Map(), chain: Promise.resolve(), phase: 'loading', prefetch: null,
+    embed: header(w, mode === 'solo' ? '🧠 أسئلة — فردي' : '🧠 أسئلة — جماعي'), at: Date.now(),
+  };
+  games.set(id, g);
+  quizRuns.set(runKey, id);
+  g.msg = await ch.send({ content: '🧠 كوكي يحضّر لك سؤال… 🤖', embeds: [g.embed], allowedMentions: { parse: [] } });
+  askNext(g).catch((e) => { console.error('[quiz]', e); endQuiz(g, 'صار خطأ 😅'); });
+  return null;
+}
+
+async function quizAnswer(i, g, qn, k) {
+  if (g.phase !== 'ask' || g.n !== qn) return i.reply(eph('هذا السؤال خلص ⌛'));
+  if (g.mode === 'solo' && i.user.id !== g.owner) return i.reply(eph('هذي جولة فردية مو لك 🔒 ابدأ جولتك من /العاب'));
+  if (g.answered.has(i.user.id)) return i.reply(eph('جاوبت من قبل على هذا السؤال 😄'));
+  g.at = Date.now();
+  if (k !== g.ans) {
+    if (g.mode === 'solo') {
+      await i.deferUpdate();
+      return endQuiz(g, '❌ غلط!', k);
+    }
+    g.answered.add(i.user.id);
+    return i.reply(eph('❌ غلط! ما تقدر تجاوب مرة ثانية على هذا السؤال'));
+  }
+  // ✅ صح
+  g.phase = 'between';
+  stopTimers(g);
+  await i.deferUpdate();
+  const coins = quizReward(g.level);
+  const extra = (await reward(i, i.user.id, coins)).trim();
+  g.streak++;
+  g.winners.set(i.user.id, (g.winners.get(i.user.id) ?? 0) + 1);
+  const solved = `${quizHead(g)}\n${g.q}\n✅ <@${i.user.id}> جاوب صح: **${g.opts[g.ans]}** 🎉 ${extra}`;
+  const nextLevel = Math.min(MAX_LEVEL, g.level + 1);
+  if (g.mode === 'solo') {
+    await quizEdit(g, {
+      content: `${solved}\n\n➡️ تكمّل؟ السؤال الجاي أصعب: **${LEVELS[nextLevel - 1][0]}**`,
+      components: [
+        quizRow(g, true),
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`gm_qnext:${g.id}`).setLabel('كمّل').setEmoji('➡️').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId(`gm_qstop:${g.id}`).setLabel('وقف').setEmoji('🏁').setStyle(ButtonStyle.Secondary)
+        ),
+      ],
+      allowedMentions: { parse: [] },
+    });
+    g.waitTimer = setTimeout(() => { if (g.phase === 'between') endQuiz(g, '⌛ ما كمّلت، خلصت الجولة'); }, CONTINUE_WAIT);
+    return;
+  }
+  // جماعي: سؤال أصعب تلقائياً بعد 4 ثواني
+  if (g.n >= GROUP_MAX_Q) {
+    g.q = null;
+    return endQuiz(g, `${solved}\n\n🎊 خلصت الأسئلة العشرة!`);
+  }
+  await quizEdit(g, { content: `${solved}\n\n⏭️ السؤال الجاي (${LEVELS[nextLevel - 1][0]}) بعد ثواني…`, components: [quizRow(g, true)], allowedMentions: { parse: [] } });
+  g.level = nextLevel;
+  g.waitTimer = setTimeout(() => askNext(g).catch(() => endQuiz(g, 'صار خطأ 😅')), 4_000);
+}
+
+const quizModeRow = (owner) =>
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`gm_qmode:solo:${owner}`).setLabel('فردي (20 ثانية)').setEmoji('👤').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`gm_qmode:group:${owner}`).setLabel('جماعي (30 ثانية)').setEmoji('👥').setStyle(ButtonStyle.Success)
+  );
 
 // ===================== خمّن الرقم: طورين =====================
 const guessGames = new Map(); // channelId -> جماعي
@@ -649,14 +818,41 @@ export async function handleGamesInteraction(i) {
       return true;
     }
 
+    // ===== الأسئلة 🧠 =====
+    if (kind === 'gm_qmode') {
+      if (i.user.id !== b) return void (await i.reply(eph('هذي اللوحة مو لك 🔒')));
+      const no = await startQuiz(i, await chanOf(i), a === 'group' ? 'group' : 'solo');
+      if (no) return void (await i.update({ content: no.content, components: [] }));
+      return void (await i.update({ content: 'بدأت جولة الأسئلة 🧠', components: [] }));
+    }
+    if (kind === 'gm_q' || kind === 'gm_qnext' || kind === 'gm_qstop') {
+      const [, qid, qn, k] = i.customId.split(':');
+      const g = games.get(qid);
+      if (!g || g.type !== 'quiz') return void (await i.reply(eph('انتهت هذه الجولة ⌛ ابدأ جولة جديدة من /العاب')));
+      if (kind === 'gm_q') return void (await quizAnswer(i, g, Number(qn), Number(k)));
+      if (i.user.id !== g.owner) return void (await i.reply(eph('هذي جولة مو لك 🔒')));
+      if (g.phase !== 'between') return void (await i.reply(eph('⏳ لحظة…')));
+      await i.deferUpdate();
+      clearTimeout(g.waitTimer);
+      if (kind === 'gm_qstop') return void (await endQuiz(g, '🏁 وقّفت الجولة', null));
+      g.level = Math.min(MAX_LEVEL, g.level + 1);
+      await quizEdit(g, { content: `${quizHead(g)}\n🧠 كوكي يحضّر سؤال أصعب… 🤖`, components: [], allowedMentions: { parse: [] } });
+      askNext(g).catch(() => endQuiz(g, 'صار خطأ 😅'));
+      return true;
+    }
+
     // ===== 🔁 العب مرة ثانية =====
     if (kind === 'gm_again') {
       const [, game, p1, p2] = i.customId.split(':');
       if (game === 'quiz') {
-        const no = useCooldown(i.user.id, 'quiz');
-        if (no) return void (await i.reply(no));
+        const mode = p1 === 'group' ? 'group' : 'solo';
+        if (mode === 'solo' && i.user.id !== p2) return void (await i.reply(eph('هذي جولة ثانية 🔒 ابدأ جولتك من /العاب')));
+        const u = cdUntil(i.user.id, 'quiz');
+        if (u) return void (await i.reply(cdMsg(u, CD_NAME.quiz)));
         await i.update({ components: withoutAgain(i.message) });
-        return void (await sendQuiz(i, await chanOf(i)));
+        const no = await startQuiz(i, await chanOf(i), mode);
+        if (no) await i.followUp(no);
+        return true;
       }
       if (game === 'gsolo') {
         if (i.user.id !== p1) return void (await i.reply(eph('هذي لعبة ثانية 🔒')));
@@ -693,11 +889,10 @@ export async function handleGamesInteraction(i) {
         return void (await closePanel());
       }
       if (a === 'quiz') {
-        const no = useCooldown(i.user.id, 'quiz');
-        if (no) return void (await i.reply(no));
-        await i.deferUpdate();
-        await closePanel();
-        return void (await sendQuiz(i, await chanOf(i)));
+        const u = cdUntil(i.user.id, 'quiz');
+        if (u) return void (await i.reply(cdMsg(u, CD_NAME.quiz)));
+        await i.reply({ content: 'اختار طور الأسئلة 🧠\n👤 **فردي**: 20 ثانية لكل سؤال، وكل جواب صح يكمّلك لسؤال أصعب\n👥 **جماعي**: 30 ثانية لكل سؤال، وأول من يجاوب صح في القناة يفوز', components: [quizModeRow(owner)], flags: MessageFlags.Ephemeral });
+        return void (await closePanel());
       }
       if (a === 'guess') {
         const u = cdUntil(i.user.id, 'guess');
@@ -803,21 +998,6 @@ export async function handleGamesInteraction(i) {
       }));
     }
 
-    // ---- أسئلة ----
-    if (kind === 'gm_q') {
-      if (g.done) return void (await i.reply(eph('انتهى السؤال ⌛')));
-      if (g.answered.has(i.user.id)) return void (await i.reply(eph('جاوبت من قبل 😄')));
-      const k = Number(arg);
-      if (k !== g.ans) {
-        g.answered.add(i.user.id);
-        return void (await i.reply(eph('❌ غلط! ما تقدر تجاوب مرة ثانية')));
-      }
-      g.done = true;
-      games.delete(id);
-      await i.update({ content: `🧠 **${g.q}**\n✅ <@${i.user.id}> جاوب صح: **${g.opts[g.ans]}** 🎉`, components: [g.row(true, true), againRow('quiz')], allowedMentions: { parse: [] } });
-      await i.followUp({ content: (await reward(i, i.user.id, REWARD.quiz)).trim() });
-      return true;
-    }
   } catch (err) {
     console.error('games error:', err);
     try {
