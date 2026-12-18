@@ -143,11 +143,18 @@ const panelTimers = new Map(); // messageId -> مؤقت الحذف
 const arcadeUrl = () =>
   process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
 
-function panel(ownerId, name, avatarUrl, guildId) {
-  const { coins, wins } = getStats(guildId, ownerId);
+// إيموجي كيس الكوكيز (emoji_55) من سيرفر اللوحة نفسه فقط (ما نبحث في سيرفرات ثانية، عشان ما نجيب إيموجي بنفس الاسم من غير سيرفر)
+function bagEmoji(guild) {
+  const e = guild?.emojis?.cache?.find((x) => x.name === 'emoji_55' && x.available !== false);
+  return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : '🎁';
+}
+
+function panel(ownerId, name, avatarUrl, guild) {
+  const { coins, wins } = getStats(guild.id, ownerId);
+  const GIFT = bagEmoji(guild);
   const item = (emoji, name, desc, reward, id, style) =>
     new SectionBuilder()
-      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${emoji} ${name}\n${desc}\n-# 🎁 ${reward}`))
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${emoji} ${name}\n${desc}\n-# ${GIFT} ${reward}`))
       .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_menu:${id}:${ownerId}`).setLabel('العب').setStyle(style));
   const container = new ContainerBuilder()
     .setAccentColor(0xe67e22)
@@ -169,7 +176,7 @@ function panel(ownerId, name, avatarUrl, guildId) {
   if (arcade) {
     container
       .addSeparatorComponents(new SeparatorBuilder())
-      .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: شطرنج ضد كوكي أو مع صديق (ندعوه في الخاص) مع مراهنة بالكوكز.\n-# 🎁 100 Cs لكل فوز في الشطرنج'))
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🕹️ اركيد\nموقع ألعاب من تصميم كوكي: شطرنج ضد كوكي أو مع صديق (ندعوه في الخاص) مع مراهنة بالكوكز.\n-# ' + GIFT + ' 100 Cs لكل فوز في الشطرنج'))
       // زر عريض: ديسكورد ما يمدّد الزر بنفسه، فنوسّع الاسم بمسافات خفية على الجانبين
       .addActionRowComponents(
         new ActionRowBuilder().addComponents(
@@ -182,7 +189,7 @@ function panel(ownerId, name, avatarUrl, guildId) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل ساعة.\n-# 🎁 1 - 1000 Cs'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل ساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
     );
   container
@@ -441,7 +448,7 @@ export async function handleGamesInteraction(i) {
         i.user.id,
         i.member?.displayName ?? i.user.displayName ?? i.user.username,
         (i.member ?? i.user).displayAvatarURL({ extension: 'png', size: 128 }),
-        i.guild.id
+        i.guild
       ));
       // تختفي اللوحة لو ما اخترت لعبة خلال 3 دقايق
       const m = await i.fetchReply().catch(() => null);
