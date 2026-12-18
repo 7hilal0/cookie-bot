@@ -168,18 +168,19 @@ const LEVELS = [
 ];
 const MAX_LEVEL = LEVELS.length;
 
-// الأسئلة اللي طلعت قبل تنحفظ في ملف عشان ما تتكرر حتى بعد ما يعيد البوت تشغيله
+// آخر الأسئلة اللي طلعت تنحفظ في ملف: السؤال ما يرجع إلا بعد ما يطلع SEEN_MAX سؤال غيره (يتكرر بس قليل)
+const SEEN_MAX = 150;
 const SEEN_FILE = path.join(process.env.DATA_DIR || './data', 'quiz-seen.json');
 const norm = (q) => String(q).replace(/[\s؟?!.،,:"'«»()-]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 let seenList = [];
-try { seenList = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')); } catch {}
+try { seenList = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')).slice(-SEEN_MAX); } catch {}
 const seen = new Set(seenList.map(norm));
 let saveTimer = null;
 function remember(q) {
   if (seen.has(norm(q))) return;
   seen.add(norm(q));
   seenList.push(q);
-  if (seenList.length > 3000) seen.delete(norm(seenList.shift()));
+  while (seenList.length > SEEN_MAX) seen.delete(norm(seenList.shift()));
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
