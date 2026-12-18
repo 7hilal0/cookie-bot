@@ -68,22 +68,47 @@ function panelMessage(png) {
 }
 
 // يتأكد إن رتب الألوان موجودة، وينشئ الناقص تحت أعلى رتبة للبوت (عشان اللون يبان فوق الرتب الثانية)
+const findRole = (guild, c) => guild.roles.cache.find((r) => r.name === roleName(c));
+
+// يتأكد إن رتب الألوان موجودة (وينشئ الناقص) ثم يرفعها
 async function ensureRoles(guild) {
-  const me = guild.members.me ?? (await guild.members.fetchMe());
   await guild.roles.fetch();
   let created = 0;
   for (const c of COLORS) {
-    if (guild.roles.cache.find((r) => r.name === roleName(c))) continue;
-    await guild.roles.create({ name: roleName(c), color: roleColor(c), permissions: [], mentionable: false, hoist: false, reason: 'ألوان الأسماء (كوكي)' });
+    if (findRole(guild, c)) continue;
+    await guild.roles.create({ name: roleName(c), colors: { primaryColor: roleColor(c) }, permissions: [], mentionable: false, hoist: false, reason: 'ألوان الأسماء (كوكي)' });
     created++;
   }
-  // نرفع رتب الألوان تحت رتبة البوت مباشرة (بنفس ترتيب القائمة)، عشان اللون يغلب ألوان الرتب الثانية
-  const top = me.roles.highest.position - 1;
-  const mine = COLORS.map((c) => guild.roles.cache.find((r) => r.name === roleName(c))).filter(Boolean);
-  if (top >= mine.length) {
-    await guild.roles.setPositions(mine.map((r, k) => ({ role: r.id, position: top - k }))).catch((e) => console.error('[colors] ترتيب الرتب:', e?.message ?? e));
-  }
+  await raiseRoles(guild);
   return created;
+}
+
+// يرفع رتب الألوان تحت رتبة البوت مباشرة (بنفس ترتيب القائمة)، عشان لون العضو يغلب ألوان رتبه الثانية.
+// المواقع تتغير بعد إنشاء الرتب، فنقرأها من جديد قبل أي تحريك. يرجع true لو صارت في مكانها.
+async function raiseRoles(guild) {
+  await guild.roles.fetch();
+  const me = await guild.members.fetchMe();
+  const top = me.roles.highest.position - 1;
+  const mine = COLORS.map((c) => findRole(guild, c)).filter(Boolean);
+  if (!mine.length || top < mine.length) return false;
+  if (mine.every((r, k) => r.position === top - k)) return true;
+  try {
+    await guild.roles.setPositions(mine.map((r, k) => ({ role: r.id, position: top - k })));
+  } catch (e) {
+    // لو رفض التحريك الجماعي، نحركها وحدة وحدة: كل رتبة تحت اللي قبلها
+    console.error('[colors] ترتيب جماعي فشل، نجرب وحدة وحدة:', e?.message ?? e);
+    try {
+      let target = (await guild.members.fetchMe()).roles.highest.position - 1;
+      for (const r of mine) {
+        const moved = await r.setPosition(target);
+        target = moved.position - 1;
+      }
+    } catch (e2) {
+      console.error('[colors] ترتيب الرتب:', e2?.message ?? e2);
+      return false;
+    }
+  }
+  return true;
 }
 
 export async function handleColorsInteraction(i) {
@@ -102,8 +127,14 @@ export async function handleColorsInteraction(i) {
     await i.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const created = await ensureRoles(i.guild);
+      const raised = await raiseRoles(i.guild);
       await ch.send(panelMessage(await panelImage()));
-      await i.editReply(`✅ نزّلت لوحة الألوان في ${ch}${created ? ` وسويت ${created} رتبة لون` : ''}.\n-# لو لون عضو ما بان، ارفع رتبتي فوق رتبه الملونة.`);
+      await i.editReply(
+        `✅ نزّلت لوحة الألوان في ${ch}${created ? ` وسويت ${created} رتبة لون` : ''}.\n` +
+          (raised
+            ? '-# رفعت رتب الألوان تحت رتبتي مباشرة. أي رتبة ملونة فوق رتبتي بتغطي لون العضو، فخل رتبتي فوقها.'
+            : '⚠️ ما قدرت أرفع رتب الألوان. ارفع رتبتي (كوكي) فوق الرتب الملونة من إعدادات السيرفر ← الرتب، وبعدها اكتب `/الوان` مرة ثانية.')
+      );
     } catch (e) {
       console.error('[colors] panel:', e);
       await i.editReply('ما قدرت أنزّل اللوحة 😕 تأكد إن رتبتي عالية وعندي Manage Roles.');
@@ -139,7 +170,19 @@ export async function handleColorsInteraction(i) {
     const remove = [...old.keys()].filter((id) => id !== role.id);
     if (remove.length) await member.roles.remove(remove, 'تغيير لون الاسم');
     if (!member.roles.cache.has(role.id)) await member.roles.add(role, 'لون الاسم');
-    await i.editReply(`✅ صار لون اسمك **${c.name}** (#${c.hex}) 🎨`);
+
+    // اللون يبان من أعلى رتبة ملونة عند العضو؛ لو فيه رتبة ثانية فوقه نحاول نرفع رتب الألوان
+    let fresh = await i.guild.members.fetch({ user: i.user.id, force: true });
+    if (fresh.roles.color && fresh.roles.color.id !== role.id) {
+      await raiseRoles(i.guild);
+      fresh = await i.guild.members.fetch({ user: i.user.id, force: true });
+    }
+    const cover = fresh.roles.color && fresh.roles.color.id !== role.id ? fresh.roles.color : null;
+    await i.editReply(
+      cover
+        ? `✅ أعطيتك لون **${c.name}**، بس رتبة **${cover.name}** فوقه وتغطيه 😕\n-# الأدمن لازم يرفع رتبة البوت فوق **${cover.name}** من إعدادات السيرفر، وبعدها يبان لونك.`
+        : `✅ صار لون اسمك **${c.name}** (#${c.hex}) 🎨`
+    );
   } catch (e) {
     console.error('[colors] pick:', e);
     await i.editReply('صار خطأ وما تغير لونك 😕 جرّب مرة ثانية.').catch(() => {});
