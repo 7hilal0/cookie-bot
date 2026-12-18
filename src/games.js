@@ -32,14 +32,24 @@ const canReward = (uid) => {
 };
 // ----- فترة التهدئة لكل لعبة (على حسب جائزتها) -----
 // كل 50 Cs = دقيقة: 100 → 2 د، 150 → 3 د، 200 → 4 د، 250 → 5 د، 300 → 6 د
-const CD_FIXED = { quiz: 1 }; // الأسئلة: دقيقة وحدة (وتبدأ بعد ما تخلص الجولة)
-const cdMin = (key) => CD_FIXED[key] ?? Math.max(1, Math.round(REWARD[key] / 50));
+// فترة التهدئة لكل لعبة (بالميلي ثانية)
+const CD_MS = {
+  rpsBot: 25_000, rpsPvp: 25_000, // حجرة ورقة مقص
+  tttBot: 10_000, tttPvp: 10_000, // إكس أو
+  guess: 80_000,                  // خمّن الرقم: دقيقة و20 ثانية
+  quiz: 60_000,                   // الأسئلة: دقيقة (تبدأ بعد ما تخلص الجولة)
+};
+// يكتب المدة بشكل مقروء: 25 ث، أو 1 د و20 ث
+const fmtCd = (ms) => {
+  const m = Math.floor(ms / 60_000), sec = Math.round((ms % 60_000) / 1000);
+  return [m ? `${m} د` : '', sec ? `${sec} ث` : ''].filter(Boolean).join(' و');
+};
 const cooldowns = new Map(); // `${uid}:${key}` -> وقت انتهاء التهدئة
 const cdUntil = (uid, key) => {
   const t = cooldowns.get(`${uid}:${key}`) ?? 0;
   return t > Date.now() ? t : 0;
 };
-const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + cdMin(key) * 60_000);
+const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + CD_MS[key]);
 const cdMsg = (until, name) =>
   eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:R>`);
 const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال' };
@@ -304,13 +314,13 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
   }
   container
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs • ⏳ ${cdMin('rpsBot')}-${cdMin('rpsPvp')} د`, 'rps', ButtonStyle.Primary))
+    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs • ⏳ ${fmtCd(CD_MS.rpsBot)}`, 'rps', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs • ⏳ ${cdMin('tttBot')}-${cdMin('tttPvp')} د`, 'ttt', ButtonStyle.Primary))
+    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs • ⏳ ${fmtCd(CD_MS.tttBot)}`, 'ttt', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ⏳ ${cdMin('guess')} د`, 'guess', ButtonStyle.Success))
+    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ⏳ ${fmtCd(CD_MS.guess)}`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${cdMin('quiz')} د`, 'quiz', ButtonStyle.Success));
+    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${fmtCd(CD_MS.quiz)}`, 'quiz', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
   const arcade = arcadeUrl();
   if (arcade) {
@@ -477,7 +487,7 @@ function endQuiz(g, why, picked = null) {
   g.phase = 'done';
   games.delete(g.id);
   quizRuns.delete(g.runKey);
-  cdStart(g.owner, 'quiz'); // التهدئة (دقيقة) تبدأ بعد ما تخلص الجولة
+  cdStart(g.owner, 'quiz'); // التهدئة تبدأ بعد ما تخلص الجولة
   const sum = g.mode === 'solo'
     ? `🏁 جاوبت صح **${g.streak}** ${g.streak === 1 ? 'سؤال' : 'أسئلة'} ووصلت المستوى **${g.level}** (${LEVELS[g.level - 1][0]})`
     : `🏁 انتهت الجولة بعد **${g.n}** ${g.n === 1 ? 'سؤال' : 'أسئلة'}${g.winners.size ? `\n🏆 ${[...g.winners].map(([u, c]) => `<@${u}> ×${c}`).join(' • ')}` : ''}`;
