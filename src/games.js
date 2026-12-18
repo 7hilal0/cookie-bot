@@ -6,6 +6,8 @@ import {
 } from 'discord.js';
 import { awardWin, fmt, getStats, rollDice, refreshTop } from './economy.js';
 import { signToken, avatarPath } from './arcade-auth.js';
+import { handleSlots } from './slots.js';
+import { SYMBOLS } from './slot-core.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
 // الفوز يعطي كوكز وانتصارات (ويحرّك رتبة بطل الألعاب)
@@ -192,6 +194,14 @@ function panel(ownerId, name, avatarUrl, guild) {
       new SectionBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل ساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
+    );
+  // فوكه 🍒: تحت النرد
+  container
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 🍒 فوكه\nماكينة حظ 3×3: حط الفلوس اللي تبيها، وكل فاكهة تدبّل رهانك على حسبها: ${SYMBOLS.map((y) => y.s + '×' + y.x).join(' ')}. الفوز والخسارة بالحظ 🎰\n-# ${GIFT} من ×0.6 إلى ×100 من رهانك`))
+        .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_slotopen:${ownerId}`).setLabel('العب').setEmoji('🍒').setStyle(ButtonStyle.Danger))
     );
   container
     .addSeparatorComponents(new SeparatorBuilder())
@@ -468,6 +478,11 @@ export async function handleGamesInteraction(i) {
     if (!kind?.startsWith('gm_')) return false;
     if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
     gc();
+
+    // ===== فوكه 🍒 =====
+    if (/^gm_slot/.test(kind)) {
+      return void (await handleSlots(i, (m) => { clearTimeout(panelTimers.get(m?.id)); panelTimers.delete(m?.id); m?.delete().catch(() => {}); }));
+    }
 
     // ===== زر تخمين (يستعمله أي أحد في القناة) =====
     if (kind === 'gm_guessbtn') return void (await i.showModal(guessModal()));

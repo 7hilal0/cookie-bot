@@ -96,6 +96,18 @@ export function chessSettle(gid, { roomId, winnerId = null, prize = 0 }) {
 
 export const refreshTop = async (guild) => announce(null, await syncTop(guild));
 
+// ===== فوكه 🍒 (ماكينة الحظ): الخصم والربح في خطوة وحدة بدون await =====
+export function playSlots(gid, uid, bet, spinFn) {
+  bet = Math.floor(Number(bet));
+  if (!(bet > 0)) return { ok: false, error: 'bad' };
+  const u = U(G(gid), uid);
+  if (u.coins < bet) return { ok: false, error: 'funds', coins: u.coins };
+  const r = spinFn(bet); // { grid, wins, payout }
+  u.coins += r.payout - bet;
+  save();
+  return { ok: true, ...r, bet, coins: u.coins };
+}
+
 // ===== النرد 🎲: ستة وجوه، الأخير (1000) أندر شوي من الباقي =====
 export const DICE_FACES = [1, 20, 90, 160, 200, 1000];
 const DICE_WEIGHTS = [19, 19, 19, 19, 19, 5]; // المجموع 100 → الألف 5%
