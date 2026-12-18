@@ -125,17 +125,23 @@ export function playSlots(gid, uid, bet, spinFn) {
 export const DICE_FACES = [1, 20, 90, 160, 200, 1000];
 const DICE_WEIGHTS = [19, 19, 19, 19, 19, 5]; // المجموع 100 → الألف 5%
 // رمية وحدة (مع وقت انتظار). كلها بدون await فما تتكرر الرمية لو ضغط مرتين بسرعة.
+export const DICE_PER_HOUR = 15; // حد الرميات في الساعة
 export function rollDice(gid, uid, cooldownMs) {
   const u = U(G(gid), uid);
-  const left = (u.lastDice ?? 0) + cooldownMs - Date.now();
+  const now = Date.now();
+  const left = (u.lastDice ?? 0) + cooldownMs - now;
   if (left > 0) return { ok: false, left };
+  // آخر ساعة: نخلي بس الرميات اللي صارت خلال 60 دقيقة
+  u.diceLog = (u.diceLog ?? []).filter((t) => now - t < 3600_000);
+  if (u.diceLog.length >= DICE_PER_HOUR) return { ok: false, left: u.diceLog[0] + 3600_000 - now, limit: true };
   let r = Math.random() * 100, face = 0;
   for (; face < DICE_FACES.length - 1; face++) { r -= DICE_WEIGHTS[face]; if (r < 0) break; }
   const prize = DICE_FACES[face];
-  u.lastDice = Date.now();
+  u.lastDice = now;
+  u.diceLog.push(now);
   u.coins += prize;
   save();
-  return { ok: true, prize, face };
+  return { ok: true, prize, face, rollsLeft: DICE_PER_HOUR - u.diceLog.length };
 }
 
 export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;

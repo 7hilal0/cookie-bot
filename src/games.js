@@ -5,7 +5,7 @@ import {
   MediaGalleryBuilder, MediaGalleryItemBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
-import { awardWin, fmt, getStats, rollDice, refreshTop } from './economy.js';
+import { awardWin, fmt, getStats, rollDice, refreshTop, DICE_PER_HOUR } from './economy.js';
 import { renderGamesBanner } from './toppic.js';
 import { signToken, avatarPath } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
@@ -292,7 +292,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية وحدة كل دقيقة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية كل دقيقة، وحد ' + DICE_PER_HOUR + ' رمية في الساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
     );
   // فوكه 🍒: تحت النرد
@@ -629,7 +629,12 @@ export async function handleGamesInteraction(i) {
     if (kind === 'gm_dice') {
       if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
       const r = rollDice(i.guild.id, i.user.id, DICE_COOLDOWN);
-      if (!r.ok) return void (await i.reply(eph(`🎲 النرد يحتاج يبرد شوي! ارمِه مرة ثانية <t:${Math.ceil((Date.now() + r.left) / 1000)}:R> ⏳`)));
+      if (!r.ok) {
+        const at = `<t:${Math.ceil((Date.now() + r.left) / 1000)}:R>`;
+        return void (await i.reply(eph(r.limit
+          ? `🎲 خلصت رمياتك الـ${DICE_PER_HOUR} في هالساعة! ترجع ترمي ${at} ⏳`
+          : `🎲 النرد يحتاج يبرد شوي! ارمِه مرة ثانية ${at} ⏳`)));
+      }
       clearTimeout(panelTimers.get(i.message?.id)); panelTimers.delete(i.message?.id);
       const no = { allowedMentions: { parse: [] } };
       await i.reply({ content: `🎲 <@${i.user.id}> رمى النرد… 🌀`, ...no });
@@ -637,7 +642,7 @@ export async function handleGamesInteraction(i) {
       await new Promise((res) => setTimeout(res, 1300));
       const jackpot = r.prize === 1000;
       await i.editReply({
-        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}`,
+        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} من ${DICE_PER_HOUR} رميات هالساعة`,
         ...no,
       }).catch(() => {});
       refreshTop(i.guild).catch(() => {}); // رتبة الأغنى
