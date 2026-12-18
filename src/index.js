@@ -12,6 +12,7 @@ import { startWeb } from './web.js';
 import { makeArcadeBridge } from './chess-invite.js';
 import { handleMemberAdd, handleWelcomeInteraction } from './welcome.js';
 import { handleModeration } from './moderation.js';
+import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
 import { prepareMentions } from './mentions.js';
@@ -90,6 +91,7 @@ client.on(Events.InteractionCreate, async (i) => {
   if (await handleHelp(i)) return;
   if (await handleWelcomeInteraction(i)) return;
   if (await handleModeration(i)) return;
+  if (await handleColorsInteraction(i)) return;
   if (await handleEconomyInteraction(i)) return;
   if (await handleGamesInteraction(i)) return;
   if (await handleWhisperInteraction(i)) return;

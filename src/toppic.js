@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import { drawTop, topSize, drawBalance, BALANCE_SIZE, drawBanner, BANNER_SIZE, setFont } from './cards.js';
+import { drawTop, topSize, drawBalance, BALANCE_SIZE, drawBanner, BANNER_SIZE, drawColors, colorsSize, setFont } from './cards.js';
 
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../assets');
 GlobalFonts.registerFromPath(path.join(ASSETS, 'font.ttf'), 'CookieFont');
@@ -43,5 +43,13 @@ export async function renderGamesBanner({ name, subtitle, avatarUrl, tiles }) {
   const c = createCanvas(BANNER_SIZE.W, BANNER_SIZE.H);
   const [av, logo] = await Promise.all([avatar(avatarUrl), cookieLogo()]);
   drawBanner(c.getContext('2d'), { name, subtitle, tiles }, av, logo);
+  return c.toBuffer('image/png');
+}
+
+// لوحة ألوان الأسماء
+export async function renderColorsPanel({ title, subtitle, colors }) {
+  const { W, H } = colorsSize(colors.length);
+  const c = createCanvas(W, H);
+  drawColors(c.getContext('2d'), { title, subtitle, colors }, await cookieLogo());
   return c.toBuffer('image/png');
 }

@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { ChannelType, SlashCommandBuilder } from 'discord.js';
 
 export const commands = [
   new SlashCommandBuilder()
@@ -54,6 +54,9 @@ export const commands = [
     .setName('حذف').setDescription('🛡️ احذف رسائل من هذي القناة (للإدارة)').setDMPermission(false)
     .addIntegerOption((o) => o.setName('العدد').setDescription('كم رسالة تحذف (بدون حد)').setMinValue(1))
     .addBooleanOption((o) => o.setName('الكل').setDescription('احذف كل رسائل القناة')),
+  new SlashCommandBuilder()
+    .setName('الوان').setDescription('🛡️ أنزّل لوحة ألوان الأسماء في روم (للإدارة)').setDMPermission(false)
+    .addChannelOption((o) => o.setName('الروم').setDescription('الروم اللي تنزل فيه اللوحة (الافتراضي: هذا الروم)').addChannelTypes(ChannelType.GuildText).setRequired(false)),
   new SlashCommandBuilder().setName('تجربة_ترحيب').setDescription('🛡️ أرسل بطاقة ترحيب تجريبية في روم الترحيب (للإدارة)').setDMPermission(false),
   new SlashCommandBuilder().setName('مساعدة').setDescription('قائمة الأوامر'),
   new SlashCommandBuilder().setName('العاب').setDescription('لوحة الألعاب: اختر لعبتك بالأزرار 🎮').setDMPermission(false),

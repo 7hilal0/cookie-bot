@@ -202,3 +202,36 @@ export function drawBanner(x, { name, subtitle, tiles = [] }, av, logoImg) {
     num(x, t.value, left + 167, 296, { align: 'center', size: 32, color: t.accent ? C.amberT : C.text });
   });
 }
+
+// ===================== لوحة ألوان الأسماء =====================
+// colors: [{hex:'F7C5C2', name:'وردي فاتح'}] — 5 في كل صف، من اليمين لليسار
+export function colorsSize(n) {
+  return { W: 1200, H: 200 + Math.ceil(n / 5) * 172 + 24 };
+}
+
+export function drawColors(x, { title, subtitle, colors }, logoImg) {
+  const { W, H } = colorsSize(colors.length);
+  x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
+  glow(x, W / 2, 60, 620, 0.16);
+  logo(x, logoImg, W / 2 - 30, 20, 60);
+  txt(x, title, W / 2, 128, { align: 'center', size: 46 });
+  if (subtitle) txt(x, subtitle, W / 2, 164, { align: 'center', size: 20, weight: 'normal', color: C.sub });
+
+  const cw = 212, gap = 16, left0 = (W - (5 * cw + 4 * gap)) / 2;
+  colors.forEach((c, k) => {
+    const col = k % 5, row = Math.floor(k / 5);
+    const px = W - left0 - cw - col * (cw + gap); // أول لون فوق يمين
+    const py = 200 + row * 172;
+    const hex = '#' + c.hex;
+    rrect(x, px, py, cw, 112, 24, hex);
+    // حد خفيف عشان الأسود والكحلي يبانون على الخلفية الغامقة
+    x.strokeStyle = 'rgba(255,255,255,0.14)'; x.lineWidth = 2;
+    x.beginPath(); x.roundRect(px + 1, py + 1, cw - 2, 110, 23); x.stroke();
+    // رقم اللون داخل المربع بلون يبان عليه
+    const r = parseInt(c.hex.slice(0, 2), 16), g = parseInt(c.hex.slice(2, 4), 16), b = parseInt(c.hex.slice(4, 6), 16);
+    const light = 0.299 * r + 0.587 * g + 0.114 * b > 150;
+    num(x, k + 1, px + cw - 18, py + 38, { align: 'right', size: 26, color: light ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.85)' });
+    num(x, hex, px + 16, py + 98, { size: 15, weight: 'normal', color: light ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.6)' });
+    txt(x, c.name, px + cw / 2, py + 148, { align: 'center', size: 21, max: cw - 10 });
+  });
+}
