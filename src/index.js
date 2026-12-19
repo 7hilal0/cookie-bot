@@ -14,6 +14,7 @@ import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './
 import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
 import { handleGeneralChat } from './lurk.js';
+import { replyContext } from './replyctx.js';
 import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
@@ -171,8 +172,10 @@ client.on(Events.MessageCreate, async (m) => {
   if (m.content.trim() === 'همس') return sendWhisperInterface(m).catch((e) => console.error(e));
 
   const isDM = !m.guild;
-  // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.
-  if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) {
+  // لو العضو يرد (Reply) على رسالة: نقراها عشان نفهم الموضوع
+  const ref = m.reference?.messageId ? await m.fetchReference().catch(() => null) : null;
+  // في السيرفر: يرد عند المنشن أو لو العضو يرد على رسالة كوكي. في الخاص: يرد على كل رسالة.
+  if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true }) && ref?.author?.id !== client.user.id) {
     handleGeneralChat(m, client).catch((e) => console.warn('[lurk]', e?.message ?? e)); // الشات العام: سلام وردود تلقائية
     return;
   }
@@ -188,11 +191,13 @@ client.on(Events.MessageCreate, async (m) => {
       return '@' + nm;
     })
     .trim();
-  if (!text) return m.reply('هلا! 👋');
+  const ctx = replyContext(ref, client.user.id, m.guild);
+  if (!text && !ctx) return m.reply('هلا! 👋');
   if (rateLimited(m.author.id)) return m.reply('على رسلك! انتظر دقيقة ⏳');
   try {
     await m.channel.sendTyping();
-    const reply = await chat(m.channelId, identify(m.author), text, { guild: m.guild, member: m.member });
+    // رد بدون كلام (منشن بس) على رسالة: نطلب من كوكي يعلّق عليها
+    const reply = await chat(m.channelId, identify(m.author), `${ctx}${text || 'علّق على هذي الرسالة'}`, { guild: m.guild, member: m.member });
     if (reply) {
       const pm = prepareMentions(reply, isDad(m.author), m.guild, known);
       m.reply(withGif(pm.reply, pm.allowed));
