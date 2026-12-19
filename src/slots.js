@@ -46,7 +46,7 @@ function frame({ uid, bet, grid, locked }) {
   return `🎰 **فوكه** — <@${uid}> • الرهان: **${fmt(bet)}**\n\n${rows.join('\n')}`;
 }
 
-const coolMsg = (until) => `🍒 خلصت لفّاتك الثلاث، والماكينة تهدّأ ساعة ⏳ ترجع تلعب <t:${Math.ceil(until / 1000)}:T>`;
+const coolMsg = (until) => `🍒 خلصت لفّاتك الثلاث، والماكينة تهدّأ ساعة ⏳ ترجع تلعب <t:${Math.ceil(until / 1000)}:R>`;
 
 function finalText(uid, r) {
   const { bet, grid, wins, payout, coins } = r;

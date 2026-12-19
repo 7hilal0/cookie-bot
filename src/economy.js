@@ -410,7 +410,7 @@ export async function handleEconomyInteraction(i) {
       if (cmd === 'راتب') {
         const u = U(g, i.user.id);
         const left = u.lastDaily + DAY - Date.now();
-        if (left > 0) return void (await i.reply(eph(`راتبك جاهز <t:${Math.ceil((Date.now() + left) / 1000)}:T> ⏳`)));
+        if (left > 0) return void (await i.reply(eph(`راتبك جاهز <t:${Math.ceil((Date.now() + left) / 1000)}:R> ⏳`)));
         u.lastDaily = Date.now();
         u.coins += DAILY;
         save();
