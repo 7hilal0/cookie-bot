@@ -7,7 +7,7 @@ import {
   MediaGalleryBuilder, MediaGalleryItemBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
-import { awardWin, fmt, getStats, rollDice, refreshTop, DICE_PER_HOUR, hasTool, takeTool, luckBoost } from './economy.js';
+import { awardWin, fmt, getStats, rollDice, refreshTop, DICE_PER_HOUR, DICE_BURST, hasTool, takeTool, luckBoost } from './economy.js';
 import { renderGamesBanner } from './toppic.js';
 import { signToken, avatarPath, shopUrl } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
@@ -53,7 +53,31 @@ const cdUntil = (uid, key) => {
   const t = cooldowns.get(`${uid}:${key}`) ?? 0;
   return t > Date.now() ? t : 0;
 };
-const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + CD_MS[key]);
+// عدد اللعبات المسموحة ورا بعض قبل ما تبدأ فترة التهدئة (غير المذكور = لعبة وحدة)
+const CD_PLAYS = { rpsBot: 4, rpsPvp: 4, tttBot: 5, tttPvp: 5, guess: 3, quiz: 3 };
+const PLAYS_KEEP = 15 * 60_000; // لو وقفت 15 دقيقة، العدّاد يرجع من الصفر
+const plays = new Map(); // `${uid}:${key}` -> { n, at }
+const playsDone = (uid, key) => {
+  const p = plays.get(`${uid}:${key}`);
+  return p && Date.now() - p.at < PLAYS_KEEP ? p.n : 0;
+};
+function cdStart(uid, key) {
+  const need = CD_PLAYS[key] ?? 1;
+  if (need > 1) {
+    const n = playsDone(uid, key) + 1;
+    if (n < need) { plays.set(`${uid}:${key}`, { n, at: Date.now() }); return; }
+    plays.delete(`${uid}:${key}`);
+  }
+  cooldowns.set(`${uid}:${key}`, Date.now() + CD_MS[key]);
+}
+// نص يوصف التهدئة في لوحة الألعاب: «4 لعبات ثم ⏳ 25 ث»
+const cdLabel = (key) => `${(CD_PLAYS[key] ?? 1) > 1 ? `${CD_PLAYS[key]} لعبات ثم ` : ''}⏳ ${fmtCd(CD_MS[key])}`;
+// سطر صغير تحت نتيجة اللعبة: كم لعبة باقية أو إن التهدئة بدأت
+const cdNote = (uid, key) => {
+  if (cdUntil(uid, key)) return `⏳ فترة تهدئة ${fmtCd(CD_MS[key])}`;
+  const left = (CD_PLAYS[key] ?? 1) - playsDone(uid, key);
+  return left > 1 ? `🔁 باقي ${left} لعبات قبل التهدئة` : left === 1 && (CD_PLAYS[key] ?? 1) > 1 ? '🔁 باقي لعبة وحدة قبل التهدئة' : '🔁 العب مرة ثانية';
+};
 const cdMsg = (until, name) =>
   eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:R>`);
 const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال', mem: 'ذاكرة الإيموجي' };
@@ -301,7 +325,7 @@ const GAMES = {
 };
 
 const WIDE = '\u3164'.repeat(18); // مسافة خفية (ما تنقصّ مثل المسافة العادية)
-const DICE_COOLDOWN = 60_000; // رمية نرد كل دقيقة
+const DICE_COOLDOWN = 60_000; // فترة تبريد النرد بعد ما تخلص الرميات المتتالية
 const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const PANEL_TTL = 3 * 60_000; // اللوحة تختفي بعد 3 دقايق لو ما اخترت لعبة
 const panelTimers = new Map(); // messageId -> مؤقت الحذف
@@ -358,13 +382,13 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
   }
   container
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs • ⏳ ${fmtCd(CD_MS.rpsBot)}`, 'rps', ButtonStyle.Primary))
+    .addSectionComponents(item('✊', 'حجرة ورقة مقص', 'العب ضد كوكي أو ضد صديق، وكل واحد يختار حركته والأقوى يفوز.', `${REWARD.rpsBot} - ${REWARD.rpsPvp} Cs • ${cdLabel('rpsBot')}`, 'rps', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs • ⏳ ${fmtCd(CD_MS.tttBot)}`, 'ttt', ButtonStyle.Primary))
+    .addSectionComponents(item('❌', 'إكس أو', 'ضد كوكي أو صديق، أول من يكمّل 3 خانات في صف يفوز.', `${REWARD.tttBot} - ${REWARD.tttPvp} Cs • ${cdLabel('tttBot')}`, 'ttt', ButtonStyle.Primary))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ⏳ ${fmtCd(CD_MS.guess)}`, 'guess', ButtonStyle.Success))
+    .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ${cdLabel('guess')}`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${fmtCd(CD_MS.quiz)}`, 'quiz', ButtonStyle.Success))
+    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ${cdLabel('quiz')}`, 'quiz', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🧩', 'ذاكرة الإيموجي', 'يطلع ترتيب عشوائي من 3 إيموجي لـ6 ثواني ويختفي، وتكرره بنفس الترتيب من لوحة الـ9. كل مستوى يزيد إيموجي وما له نهاية، وغلطة وحدة تخلصها.', `${memPot(1)}+ Cs (تزيد مع كل مستوى) • ⏳ ${fmtCd(CD_MS.mem)}`, 'mem', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
@@ -385,7 +409,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). رمية كل دقيقة، وحد ' + DICE_PER_HOUR + ' رمية في الساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). ' + DICE_BURST + ' رميات ورا بعض ثم يبرد ' + fmtCd(DICE_COOLDOWN) + '، وحد ' + DICE_PER_HOUR + ' رمية في الساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
     );
   // فوكه 🍒: تحت النرد
@@ -546,7 +570,7 @@ function endQuiz(g, why, picked = null) {
   const reveal = g.q ? `\n${g.q}\n${optsText(g)}\n✅ الجواب: **${g.opts[g.ans]}**` : '';
   vanish(g.msg);
   return quizEdit(g, {
-    content: `${quizHead(g)}\n${why}${reveal}\n\n${sum}\n-# 🔁 تقدر تعيد بعد دقيقة`,
+    content: `${quizHead(g)}\n${why}${reveal}\n\n${sum}\n-# ${cdNote(g.owner, 'quiz')}`,
     components: [...(g.q ? [quizRow(g, true, picked)] : []), againRow(`quiz:${g.mode}:${g.owner}`)],
     allowedMentions: { parse: [] },
   });
@@ -1067,7 +1091,7 @@ export async function handleGamesInteraction(i) {
     // ===== النرد 🎲 =====
     if (kind === 'gm_dice') {
       if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
-      const r = rollDice(i.guild.id, i.user.id, DICE_COOLDOWN);
+      const r = rollDice(i.guild.id, i.user.id, DICE_COOLDOWN, DICE_BURST);
       if (!r.ok) {
         const at = `<t:${Math.ceil((Date.now() + r.left) / 1000)}:R>`;
         return void (await i.reply(eph(r.limit
@@ -1082,7 +1106,7 @@ export async function handleGamesInteraction(i) {
       const jackpot = r.prize === 1000;
       await i.editReply({
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gm_dice:${i.user.id}`).setLabel('ارمِ مرة ثانية').setEmoji('🎲').setStyle(ButtonStyle.Success))],
-        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} رميات هالساعة${r.usedWatch ? ' • ⏱️ ساعة السرعة تخطّت الانتظار' : ''}${r.usedTicket ? ' • 🎟️ تذكرة النرد أعطتك 5 رميات زيادة' : ''}`,
+        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} رميات هالساعة • ${r.burstLeft ? `🎲 ${r.burstLeft} رميات قبل ما يبرد` : `⏳ النرد يبرد ${fmtCd(DICE_COOLDOWN)}`}${r.usedWatch ? ' • ⏱️ ساعة السرعة تخطّت الانتظار' : ''}${r.usedTicket ? ' • 🎟️ تذكرة النرد أعطتك 5 رميات زيادة' : ''}`,
         ...no,
       }).catch(() => {});
       vanish(await i.fetchReply().catch(() => null)); // نتيجة النرد تختفي بعد 50 ثانية

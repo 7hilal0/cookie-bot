@@ -206,7 +206,9 @@ export const DICE_FACES = [1, 20, 90, 160, 200, 1000];
 const DICE_WEIGHTS = [19, 19, 19, 19, 19, 5]; // المجموع 100 → الألف 5%
 // رمية وحدة (مع وقت انتظار). كلها بدون await فما تتكرر الرمية لو ضغط مرتين بسرعة.
 export const DICE_PER_HOUR = 15; // حد الرميات في الساعة
-export function rollDice(gid, uid, cooldownMs) {
+export const DICE_BURST = 5; // رميات ورا بعض قبل ما يبرد النرد
+const DICE_BURST_KEEP = 15 * 60_000; // لو وقفت 15 دقيقة، العدّاد يرجع من الصفر
+export function rollDice(gid, uid, cooldownMs, burst = DICE_BURST) {
   const u = U(G(gid), uid);
   const now = Date.now();
   // آخر ساعة: نخلي بس الرميات اللي صارت خلال 60 دقيقة
@@ -214,11 +216,11 @@ export function rollDice(gid, uid, cooldownMs) {
   const atHourLimit = u.diceLog.length >= DICE_PER_HOUR;
   // حد الساعة: يتخطاه رصيد الرميات الزيادة، أو تذكرة النرد (5 رميات)
   if (atHourLimit && !(u.diceExtra > 0) && !isArmed(u, 'ticket')) return { ok: false, left: u.diceLog[0] + 3600_000 - now, limit: true };
-  const left = (u.lastDice ?? 0) + cooldownMs - now;
+  const left = (u.diceCool ?? 0) - now;
   let usedWatch = false, usedTicket = false;
   if (left > 0) {
     if (!isArmed(u, 'stopwatch')) return { ok: false, left };
-    consume(u, 'stopwatch'); usedWatch = true; // ساعة السرعة تلغي وقت الانتظار
+    consume(u, 'stopwatch'); usedWatch = true; u.diceBurst = 0; u.diceCool = 0; // ساعة السرعة تلغي وقت الانتظار
   }
   if (atHourLimit) {
     if (u.diceExtra > 0) u.diceExtra -= 1;
@@ -227,11 +229,14 @@ export function rollDice(gid, uid, cooldownMs) {
   let r = Math.random() * 100, face = 0;
   for (; face < DICE_FACES.length - 1; face++) { r -= DICE_WEIGHTS[face]; if (r < 0) break; }
   const prize = DICE_FACES[face];
+  // رميات متتالية: بعد عدد معيّن يبدأ التبريد
+  const run = (u.lastDice && now - u.lastDice < DICE_BURST_KEEP ? (u.diceBurst ?? 0) : 0) + 1;
   u.lastDice = now;
+  if (run >= burst) { u.diceBurst = 0; u.diceCool = now + cooldownMs; } else u.diceBurst = run;
   u.diceLog.push(now);
   u.coins += prize;
   save();
-  return { ok: true, prize, face, rollsLeft: Math.max(0, DICE_PER_HOUR - u.diceLog.length) + (u.diceExtra ?? 0), usedWatch, usedTicket };
+  return { ok: true, prize, face, rollsLeft: Math.max(0, DICE_PER_HOUR - u.diceLog.length) + (u.diceExtra ?? 0), burstLeft: u.diceBurst ? burst - u.diceBurst : 0, usedWatch, usedTicket };
 }
 
 export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;
