@@ -41,6 +41,7 @@ const CD_MS = {
   tttBot: 10_000, tttPvp: 10_000, // إكس أو
   guess: 80_000,                  // خمّن الرقم: دقيقة و20 ثانية
   quiz: 60_000,                   // الأسئلة: دقيقة (تبدأ بعد ما تخلص الجولة)
+  mem: 20_000,                    // ذاكرة الإيموجي: 20 ثانية بعد نهاية الجولة
 };
 // يكتب المدة بشكل مقروء: 25 ث، أو 1 د و20 ث
 const fmtCd = (ms) => {
@@ -55,7 +56,7 @@ const cdUntil = (uid, key) => {
 const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + CD_MS[key]);
 const cdMsg = (until, name) =>
   eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:R>`);
-const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال' };
+const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال', mem: 'ذاكرة الإيموجي' };
 // ساعة السرعة ⏱️: لو اللعبة في تهدئة وعندك الأداة، تنصرف تلقائياً وتتخطى الانتظار
 function trySpeed(i, uid, key) {
   if (!i?.guild || !takeTool(i.guild.id, uid, 'stopwatch')) return false;
@@ -363,7 +364,9 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ⏳ ${fmtCd(CD_MS.guess)}`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${fmtCd(CD_MS.quiz)}`, 'quiz', ButtonStyle.Success));
+    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${fmtCd(CD_MS.quiz)}`, 'quiz', ButtonStyle.Success))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(item('🧩', 'ذاكرة الإيموجي', 'تظهر 9 إيموجي لـ3 ثواني وتختفي، وتحدد أماكن 3 منها. كل مستوى أصعب وما له نهاية، وغلطة وحدة تخلصها.', `${memPot(1)}+ Cs (تزيد مع كل مستوى) • ⏳ ${fmtCd(CD_MS.mem)}`, 'mem', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
   const arcade = arcadeUrl();
   if (arcade) {
@@ -621,6 +624,189 @@ const quizModeRow = (owner) =>
     new ButtonBuilder().setCustomId(`gm_qmode:solo:${owner}`).setLabel('فردي (20 ثانية)').setEmoji('👤').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`gm_qmode:group:${owner}`).setLabel('جماعي (30 ثانية)').setEmoji('👥').setStyle(ButtonStyle.Success)
   );
+
+// ===================== ذاكرة الإيموجي 🧩 =====================
+// تظهر 9 إيموجي في لوحة 3×3 لـ3 ثواني ثم تختفي، وكوكي يسألك عن أماكن 3 منها.
+// كل مستوى أصعب: أماكن أكثر، ثم وقت حفظ أقل، وما له نهاية. غلطة أو انتهاء الوقت = تخلص الجولة.
+// الجائزة تبدأ من 30 وتزيد 10 ثم 20 ثم 30 ثم 40 وتبقى تزيد 40، وتنصرف مرة وحدة عند نهاية الجولة.
+const MEM_VIEW_MS = 3_000; // وقت الحفظ
+const MEM_VIEW_MIN = 1_200; // أقل وقت حفظ في المستويات العالية
+const MEM_ASK_MS = 6_000; // وقت الجواب لكل مكان
+const MEM_STEPS = [10, 20, 30, 40]; // زيادات الجائزة، وآخر رقم يتكرر
+const MEM_FRUIT = ['🍎', '🍏', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍒', '🍑', '🍍', '🥝', '🍅', '🥥'];
+const MEM_ANIMAL = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐺', '🐴'];
+const MEM_MIX = [...MEM_FRUIT, ...MEM_ANIMAL, '🍕', '🍔', '🍟', '🍩', '🍪', '⚽', '🏀', '🎈', '🎁', '🚗', '🚀', '⭐', '🌙', '🌈', '🔥', '💎', '🎵', '🐢', '🐙', '🦋'];
+const memRuns = new Map(); // uid -> id
+const memPot = (level) => { let p = 30; for (let l = 2; l <= level; l++) p += MEM_STEPS[Math.min(l - 2, MEM_STEPS.length - 1)]; return p; };
+const memCount = (level) => Math.min(9, 2 + level); // 3 أماكن في المستوى الأول
+const memViewMs = (level) => (level <= 6 ? MEM_VIEW_MS : Math.max(MEM_VIEW_MIN, MEM_VIEW_MS - (level - 6) * 300));
+const shuffle = (a) => { const r = [...a]; for (let k = r.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [r[k], r[j]] = [r[j], r[k]]; } return r; };
+
+function memHead(g) {
+  const now = g.pot ? ` • 🎁 معك ${fmt(g.pot)}` : '';
+  return `🧩 **ذاكرة الإيموجي** • المستوى **${g.level}** • 🎯 ${g.targets.length} أماكن${now}`;
+}
+
+// حالة الخلايا: hidden | shown | ok (صح، أخضر) | bad (غلط، أحمر)
+function memGrid(g, state) {
+  const rows = [];
+  for (let r = 0; r < 3; r++) {
+    const row = new ActionRowBuilder();
+    for (let c = 0; c < 3; c++) {
+      const k = r * 3 + c;
+      const st = state(k);
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`gm_mem:${g.id}:${g.level}.${g.idx}:${k}`)
+          .setEmoji(st.show ? g.grid[k] : '❓')
+          .setStyle(st.style ?? ButtonStyle.Secondary)
+          .setDisabled(Boolean(st.off))
+      );
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+const memStopRow = (g) =>
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`gm_mem:${g.id}:stop`).setLabel('وقف واستلم').setEmoji('🏁').setStyle(ButtonStyle.Secondary)
+  );
+
+function memViewPayload(g) {
+  return {
+    content: `${memHead(g)}\n👀 **احفظ أماكن الإيموجي!** ثواني وتختفي…\n-# ⏱️ ${(memViewMs(g.level) / 1000).toFixed(1).replace('.0', '')} ث للحفظ • بعدها كوكي يسألك عن أماكن ${g.targets.length} منها`,
+    embeds: [g.embed],
+    components: [...memGrid(g, () => ({ show: true, off: true })), memStopRow(g)],
+    allowedMentions: { parse: [] },
+  };
+}
+function memAskPayload(g) {
+  const done = new Set(g.targets.slice(0, g.idx));
+  return {
+    content: `${memHead(g)}\n❓ وين كان **${g.grid[g.targets[g.idx]]}**؟ (${g.idx + 1}/${g.targets.length})\n-# ⏱️ جاوب <t:${Math.ceil(g.endAt / 1000)}:R> • ما تقدر تغلط ولا مرة`,
+    embeds: [g.embed],
+    components: [...memGrid(g, (k) => (done.has(k) ? { show: true, style: ButtonStyle.Success, off: true } : {})), memStopRow(g)],
+    allowedMentions: { parse: [] },
+  };
+}
+function memClearPayload(g) {
+  const t = new Set(g.targets);
+  return {
+    content: `${memHead(g)}\n✅ **أحسنت!** خلصت المستوى ${g.level} 🎉\n🎁 الجائزة الحين: **${fmt(g.pot)}** • المستوى الجاي أصعب…`,
+    embeds: [g.embed],
+    components: [...memGrid(g, (k) => ({ show: true, off: true, style: t.has(k) ? ButtonStyle.Success : ButtonStyle.Secondary })), memStopRow(g)],
+    allowedMentions: { parse: [] },
+  };
+}
+
+function memStopTimers(g) { clearTimeout(g.timer); clearTimeout(g.waitTimer); }
+
+// يجهّز مستوى جديد ويرجّع رسالة الحفظ
+function memBeginLevel(g) {
+  g.level++;
+  const pool = g.level >= 4 ? shuffle(Math.random() < 0.5 ? MEM_FRUIT : MEM_ANIMAL) : shuffle(MEM_MIX); // من المستوى 4 كلها من نفس النوع فتتشابه
+  g.grid = pool.slice(0, 9);
+  g.targets = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, memCount(g.level));
+  g.idx = 0;
+  g.phase = 'view';
+  g.at = Date.now();
+  const lv = g.level;
+  g.timer = setTimeout(() => {
+    if (g.phase !== 'view' || g.level !== lv) return;
+    g.phase = 'ask';
+    g.endAt = Date.now() + MEM_ASK_MS;
+    g.msg.edit(memAskPayload(g)).catch(() => {});
+    memArmAsk(g);
+  }, memViewMs(g.level));
+  return memViewPayload(g);
+}
+function memArmAsk(g) {
+  clearTimeout(g.timer);
+  const lv = g.level, ix = g.idx;
+  g.timer = setTimeout(() => {
+    if (g.phase === 'ask' && g.level === lv && g.idx === ix) memEnd(g, '⌛ انتهى الوقت!');
+  }, MEM_ASK_MS);
+}
+
+async function memEnd(g, why, tapped = null) {
+  if (g.phase === 'done') return;
+  memStopTimers(g);
+  g.phase = 'done';
+  games.delete(g.id);
+  memRuns.delete(g.owner);
+  cdStart(g.owner, 'mem');
+  let extra = '';
+  if (g.pot > 0) extra = (await reward({ guild: g.guild, channel: g.channel }, g.owner, g.pot).catch(() => '')).trim();
+  const cleared = g.won;
+  const fail = why.startsWith('❌') || why.startsWith('⌛'); // غلطة أو وقت: نبيّن المكان الصح
+  const miss = fail ? g.targets?.[g.idx] : undefined;
+  const answered = new Set((g.targets ?? []).slice(0, g.idx));
+  const comps = g.grid
+    ? memGrid(g, (k) => ({
+        show: true, off: true,
+        style: k === tapped ? ButtonStyle.Danger : k === miss || answered.has(k) ? ButtonStyle.Success : ButtonStyle.Secondary,
+      }))
+    : [];
+  vanish(g.msg);
+  await g.msg.edit({
+    content: `${memHead(g)}\n${why}\n🏁 خلصت **${Math.max(0, cleared)}** ${cleared === 1 ? 'مستوى' : 'مستويات'}${g.pot ? `\n${extra || `🎁 ${fmt(g.pot)}`}` : '\n(ما ربحت شي هذي المرة، جرّب ثاني 😄)'}\n-# 🔁 تقدر تعيد بعد ${fmtCd(CD_MS.mem)}`,
+    embeds: [g.embed],
+    components: [...comps, againRow(`mem:${g.owner}`)],
+    allowedMentions: { parse: [] },
+  }).catch(() => {});
+}
+
+async function startMem(i, ch) {
+  if (memRuns.has(i.user.id)) return eph('عندك جولة ذاكرة شغالة الحين 🧩');
+  const no0 = cdCheck(i.user.id, 'mem', i);
+  if (no0) return no0;
+  const g = {
+    type: 'mem', id: sid(), owner: i.user.id, level: 0, pot: 0, won: 0, phase: 'view', idx: 0,
+    guild: i.guild, channel: ch, embed: header(who(i), '🧩 ذاكرة الإيموجي'), at: Date.now(), grid: null, targets: [],
+  };
+  games.set(g.id, g);
+  memRuns.set(g.owner, g.id);
+  try {
+    g.msg = await ch.send(memBeginLevel(g));
+  } catch (e) {
+    games.delete(g.id); memRuns.delete(g.owner); memStopTimers(g);
+    console.error('[mem]', e);
+    return eph('ما قدرت أبدأ اللعبة 😅 جرّب مرة ثانية');
+  }
+  return null;
+}
+
+async function memTap(i, g, tok, cell) {
+  if (i.user.id !== g.owner) return i.reply(eph('هذي جولة غيرك 🔒 ابدأ جولتك من /العاب'));
+  if (cell === 'stop' || tok === 'stop') { // وقف واستلم
+    await i.deferUpdate();
+    return memEnd(g, '🏁 وقّفت الجولة');
+  }
+  if (g.phase === 'view') return i.reply(eph('احفظ أول 👀 لسا ما اختفت الإيموجي'));
+  if (g.phase !== 'ask' || tok !== `${g.level}.${g.idx}`) return i.reply(eph('هذي الخطوة خلصت ⌛'));
+  g.at = Date.now();
+  const k = Number(cell);
+  if (k !== g.targets[g.idx]) {
+    await i.deferUpdate();
+    return memEnd(g, `❌ غلط! كان **${g.grid[g.targets[g.idx]]}** في الخانة الخضراء`, k);
+  }
+  g.idx++;
+  if (g.idx < g.targets.length) { // صح، السؤال اللي بعده
+    g.endAt = Date.now() + MEM_ASK_MS;
+    memArmAsk(g);
+    return i.update(memAskPayload(g));
+  }
+  // خلص المستوى
+  clearTimeout(g.timer);
+  g.phase = 'between';
+  g.won++;
+  g.pot = memPot(g.level);
+  await i.update(memClearPayload(g));
+  g.waitTimer = setTimeout(() => {
+    if (g.phase !== 'between') return;
+    g.msg.edit(memBeginLevel(g)).catch(() => memEnd(g, 'صار خطأ 😅'));
+  }, 2_500);
+}
 
 // ===================== خمّن الرقم: طورين =====================
 const guessGames = new Map(); // channelId -> جماعي
@@ -935,6 +1121,13 @@ export async function handleGamesInteraction(i) {
     }
 
     // ===== 🔁 العب مرة ثانية =====
+    if (kind === 'gm_mem') {
+      const [, , tok, cell] = i.customId.split(':');
+      const g = games.get(a);
+      if (!g || g.type !== 'mem') return void (await i.reply(eph('هذي الجولة خلصت ⌛ ابدأ جولة جديدة من /العاب')));
+      return void (await memTap(i, g, tok, cell));
+    }
+
     if (kind === 'gm_again') {
       const [, game, p1, p2] = i.customId.split(':');
       if (game === 'quiz') {
@@ -944,6 +1137,15 @@ export async function handleGamesInteraction(i) {
         if (no0) return void (await i.reply(no0));
         await i.update({ components: withoutAgain(i.message) });
         const no = await startQuiz(i, await chanOf(i), mode);
+        if (no) await i.followUp(no);
+        return true;
+      }
+      if (game === 'mem') {
+        if (i.user.id !== p1) return void (await i.reply(eph('هذي جولة ثانية 🔒 ابدأ جولتك من /العاب')));
+        const no0 = cdPeek(i, 'mem');
+        if (no0) return void (await i.reply(no0));
+        await i.update({ components: withoutAgain(i.message) });
+        const no = await startMem(i, await chanOf(i));
         if (no) await i.followUp(no);
         return true;
       }
@@ -985,6 +1187,15 @@ export async function handleGamesInteraction(i) {
         const no0 = cdPeek(i, 'quiz');
         if (no0) return void (await i.reply(no0));
         await i.reply({ content: 'اختار طور الأسئلة 🧠\n👤 **فردي**: 20 ثانية لكل سؤال، وكل جواب صح يكمّلك لسؤال أصعب\n👥 **جماعي**: 30 ثانية لكل سؤال، وأول من يجاوب صح في القناة يفوز', components: [quizModeRow(owner)], flags: MessageFlags.Ephemeral });
+        return void (await closePanel());
+      }
+      if (a === 'mem') {
+        const no0 = cdPeek(i, 'mem');
+        if (no0) return void (await i.reply(no0));
+        if (memRuns.has(i.user.id)) return void (await i.reply(eph('عندك جولة ذاكرة شغالة الحين 🧩')));
+        await i.deferUpdate();
+        const no = await startMem(i, await chanOf(i));
+        if (no) await i.followUp(no);
         return void (await closePanel());
       }
       if (a === 'guess') {
