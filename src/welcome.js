@@ -152,10 +152,12 @@ export async function buildGif(raw) {
   return encodeGif({ width: W, height: H, palette: full, frames });
 }
 
-// روم الترحيب: WELCOME_CHANNEL_ID إن وُجد، وإلا أي روم نصي اسمه فيه "ترحيب"
+// روم الترحيب: الشات العام افتراضياً. WELCOME_CHANNEL_ID يغيّره، وإذا الروم ما انلقى نرجع للروم اللي اسمه فيه "ترحيب"
+const DEFAULT_WELCOME_CHANNEL = '1251478698901901382'; // الشات العام
 export function welcomeChannel(guild) {
-  const id = process.env.WELCOME_CHANNEL_ID;
-  if (id) return guild.channels.cache.get(id) ?? null;
+  const id = process.env.WELCOME_CHANNEL_ID || DEFAULT_WELCOME_CHANNEL;
+  const ch = guild.channels.cache.get(id);
+  if (ch) return ch;
   return guild.channels.cache.find((ch) => ch.isTextBased() && !ch.isThread() && ch.name.includes('ترحيب')) ?? null;
 }
 
