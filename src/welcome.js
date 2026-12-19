@@ -152,14 +152,16 @@ export async function buildGif(raw) {
   return encodeGif({ width: W, height: H, palette: full, frames });
 }
 
-// روم الترحيب: الروم اللي اسمه فيه «ترحيب» (أو WELCOME_CHANNEL_ID). ما ينرسل أبداً في الشات العام.
+// روم الترحيب: روم محدد (شات ترحيب). لو ما انلقى نرجع لـ WELCOME_CHANNEL_ID ثم لأي روم اسمه فيه «ترحيب». ما ينرسل أبداً في الشات العام.
+const WELCOME_CHANNEL_ID = '1251481072336633907'; // شات ترحيب
 const GENERAL_CHAT_ID = '1251478698901901382'; // الشات العام: ممنوع الترحيب فيه
-const notGeneral = (id) => (id && id !== GENERAL_CHAT_ID ? id : null);
 export function welcomeChannel(guild) {
-  const id = notGeneral(process.env.WELCOME_CHANNEL_ID);
-  const ch = id ? guild.channels.cache.get(id) : null;
-  if (ch) return ch;
-  return guild.channels.cache.find((ch) => ch.isTextBased() && !ch.isThread() && ch.id !== GENERAL_CHAT_ID && ch.name.includes('ترحيب')) ?? null;
+  const ok = (ch) => ch && ch.id !== GENERAL_CHAT_ID && ch.isTextBased?.();
+  const fixed = guild.channels.cache.get(WELCOME_CHANNEL_ID);
+  if (ok(fixed)) return fixed;
+  const env = process.env.WELCOME_CHANNEL_ID && guild.channels.cache.get(process.env.WELCOME_CHANNEL_ID);
+  if (ok(env)) return env;
+  return guild.channels.cache.find((ch) => ok(ch) && !ch.isThread() && ch.name.includes('ترحيب')) ?? null;
 }
 
 async function sendWelcome(member, channel) {
@@ -197,8 +199,7 @@ async function flushBatch(client) {
       // اللي لسا في السيرفر بس (لو أحد دخل وطلع ما نمنشنه)
       const here = [...ids].filter((id) => guild.members.cache.has(id));
       if (!here.length) continue;
-      const chId = notGeneral(process.env.BATCH_WELCOME_CHANNEL_ID);
-      const ch = (chId && guild.channels.cache.get(chId)) || welcomeChannel(guild);
+      const ch = welcomeChannel(guild); // نفس روم الترحيب
       if (!ch) { console.warn('[welcome] ما لقيت روم للترحيب الجماعي'); continue; }
       const gif = await searchGif(rnd(GIF_QUERIES));
       // ديسكورد يحب الرسائل القصيرة: 25 منشن بالرسالة
