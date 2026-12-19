@@ -106,16 +106,30 @@ export const TOOL_INFO = {
   shield: { name: 'الدرع', emoji: '🛡️', desc: 'إذا خسرت في فوكه 🍒، يرجّع لك نص خسارتك' },
   ticket: { name: 'تذكرة النرد', emoji: '🎟️', desc: 'تعطيك 5 رميات نرد زيادة لما تخلص رمياتك الـ15 في الساعة' },
 };
-// الأدوات تنصرف تلقائياً وقت الحاجة. هذي ترجع true وتشيل الأداة من الحقيبة لو كانت موجودة.
+// الأداة عندك في الحقيبة (غير مفعّلة)، وما تشتغل إلا بعد ما تضغط «فعّل» من /متجر.
+// المفعّلة تنصرف تلقائياً وقت الحاجة. takeTool ترجع true وتشيل الأداة لو كانت مفعّلة.
+const isArmed = (u, id) => Boolean(u?.tools?.[id] && u.armed?.[id]);
+const consume = (u, id) => { delete u.tools[id]; if (u.armed) delete u.armed[id]; };
 export function takeTool(gid, uid, id) {
   const u = db.guilds[gid]?.users?.[uid];
-  if (!u?.tools?.[id]) return false;
-  delete u.tools[id];
+  if (!isArmed(u, id)) return false;
+  consume(u, id);
   save();
   return true;
 }
-export const hasTool = (gid, uid, id) => Boolean(db.guilds[gid]?.users?.[uid]?.tools?.[id]);
-export const getTools = (gid, uid) => ({ ...(db.guilds[gid]?.users?.[uid]?.tools ?? {}) });
+export const hasTool = (gid, uid, id) => isArmed(db.guilds[gid]?.users?.[uid], id);
+export const getTools = (gid, uid) => {
+  const u = db.guilds[gid]?.users?.[uid];
+  return Object.fromEntries(Object.keys(u?.tools ?? {}).map((id) => [id, isArmed(u, id) ? 2 : 1])); // 1 = بالحقيبة، 2 = مفعّلة
+};
+export function activateTool(gid, uid, id) {
+  const u = db.guilds[gid]?.users?.[uid];
+  if (!u?.tools?.[id]) return { error: 'ما عندك هالأداة' };
+  if (u.armed?.[id]) return { error: 'مفعّلة من قبل' };
+  (u.armed ??= {})[id] = 1;
+  save();
+  return { ok: true };
+}
 // تعويذة الحظ: تضاعف جائزة واحدة
 export function luckBoost(gid, uid, coins) {
   return takeTool(gid, uid, 'luck') ? { coins: coins * 2, used: true } : { coins, used: false };
@@ -174,9 +188,9 @@ export function playSlots(gid, uid, bet, spinFn) {
   u.coins += r.payout - bet;
   // الدرع: لو خسرت (الراجع أقل من الرهان) يرجّع لك نص الخسارة
   let shielded = 0;
-  if (r.payout < bet && u.tools?.shield) {
+  if (r.payout < bet && isArmed(u, 'shield')) {
     shielded = Math.floor((bet - r.payout) / 2);
-    delete u.tools.shield;
+    consume(u, 'shield');
     u.coins += shielded;
   }
   u.slotLast = now;
@@ -199,16 +213,16 @@ export function rollDice(gid, uid, cooldownMs) {
   u.diceLog = (u.diceLog ?? []).filter((t) => now - t < 3600_000);
   const atHourLimit = u.diceLog.length >= DICE_PER_HOUR;
   // حد الساعة: يتخطاه رصيد الرميات الزيادة، أو تذكرة النرد (5 رميات)
-  if (atHourLimit && !(u.diceExtra > 0) && !u.tools?.ticket) return { ok: false, left: u.diceLog[0] + 3600_000 - now, limit: true };
+  if (atHourLimit && !(u.diceExtra > 0) && !isArmed(u, 'ticket')) return { ok: false, left: u.diceLog[0] + 3600_000 - now, limit: true };
   const left = (u.lastDice ?? 0) + cooldownMs - now;
   let usedWatch = false, usedTicket = false;
   if (left > 0) {
-    if (!u.tools?.stopwatch) return { ok: false, left };
-    delete u.tools.stopwatch; usedWatch = true; // ساعة السرعة تلغي وقت الانتظار
+    if (!isArmed(u, 'stopwatch')) return { ok: false, left };
+    consume(u, 'stopwatch'); usedWatch = true; // ساعة السرعة تلغي وقت الانتظار
   }
   if (atHourLimit) {
     if (u.diceExtra > 0) u.diceExtra -= 1;
-    else { delete u.tools.ticket; u.diceExtra = 4; usedTicket = true; } // 5 رميات: هذي واحدة وباقي 4
+    else { consume(u, 'ticket'); u.diceExtra = 4; usedTicket = true; } // 5 رميات: هذي واحدة وباقي 4
   }
   let r = Math.random() * 100, face = 0;
   for (; face < DICE_FACES.length - 1; face++) { r -= DICE_WEIGHTS[face]; if (r < 0) break; }
@@ -344,6 +358,25 @@ function shopView(guild) {
   };
 }
 
+// حقيبتك 🎒: الأدوات مع زر «فعّل» لكل أداة، وزر دخول المتجر برابطك الخاص (الرسالة تظهر لك وحدك)
+function bagView(i) {
+  const tools = getTools(i.guild.id, i.user.id);
+  const owned = Object.keys(TOOL_INFO).filter((id) => tools[id]);
+  const e = new EmbedBuilder().setColor(0x2f7de1).setTitle('🎒 حقيبتك')
+    .setDescription(owned.length
+      ? owned.map((id) => `${TOOL_INFO[id].emoji} **${TOOL_INFO[id].name}** — ${tools[id] === 2 ? '🟢 مفعّلة' : '⚪ غير مفعّلة'}\n-# ${TOOL_INFO[id].desc}`).join('\n\n')
+      : 'حقيبتك فاضية! ادخل المتجر واشترِ أول أداة 🛒')
+    .setFooter({ text: `رصيدك: ${Math.round(U(G(i.guild.id), i.user.id).coins).toLocaleString('en')} ${CUR_SHORT} • الأداة ما تشتغل إلا بعد ما تفعّلها، وبعدها تنصرف تلقائياً وقت الحاجة` });
+  const buttons = owned.filter((id) => tools[id] === 1)
+    .map((id) => new ButtonBuilder().setCustomId(`eco_act:${id}`).setLabel(`فعّل ${TOOL_INFO[id].name}`).setEmoji(TOOL_INFO[id].emoji).setStyle(ButtonStyle.Success));
+  const url = shopUrl(i.user, i.member, i.guild.id);
+  const shop = url ? [new ButtonBuilder().setLabel('دخول المتجر').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(url)] : [];
+  const rows = [];
+  if (buttons.length) rows.push(new ActionRowBuilder().addComponents(...buttons.slice(0, 4)));
+  if (shop.length) rows.push(new ActionRowBuilder().addComponents(...shop));
+  return { embeds: [e], components: rows, flags: MessageFlags.Ephemeral };
+}
+
 // يرجع true إذا تعامل مع التفاعل
 export async function handleEconomyInteraction(i) {
   try {
@@ -385,21 +418,7 @@ export async function handleEconomyInteraction(i) {
         return void (await announce(i.channel, await syncTop(i.guild)));
       }
 
-      if (cmd === 'متجر') {
-        // حقيبتك + زر يفتح متجر الأدوات برابطك الخاص (الرسالة تظهر لك وحدك، فالتوكن ما ينكشف)
-        const tools = getTools(i.guild.id, i.user.id);
-        const owned = Object.keys(TOOL_INFO).filter((id) => tools[id]);
-        const e = new EmbedBuilder().setColor(0x2f7de1).setTitle('🎒 حقيبتك')
-          .setDescription(owned.length
-            ? owned.map((id) => `${TOOL_INFO[id].emoji} **${TOOL_INFO[id].name}**\n-# ${TOOL_INFO[id].desc}`).join('\n\n')
-            : 'حقيبتك فاضية! ادخل المتجر واشترِ أول أداة 🛒')
-          .setFooter({ text: `رصيدك: ${Math.round(U(G(i.guild.id), i.user.id).coins).toLocaleString('en')} ${CUR_SHORT} • الأدوات تنصرف تلقائياً وقت الحاجة` });
-        const url = shopUrl(i.user, i.member, i.guild.id);
-        const row = url
-          ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('دخول المتجر').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(url))]
-          : [];
-        return void (await i.reply({ embeds: [e], components: row, flags: MessageFlags.Ephemeral }));
-      }
+      if (cmd === 'متجر') return void (await i.reply(bagView(i)));
 
       if (cmd === 'توب') {
         return void ((await i.deferReply(), await i.editReply({ ...(await topMessage(i.guild, 'rich')), components: [topRow('rich')] })));
@@ -446,6 +465,13 @@ export async function handleEconomyInteraction(i) {
     // ===== أزرار وقوائم =====
     const [kind, arg] = (i.customId ?? '').split(':');
     if (!kind?.startsWith('eco_')) return false;
+
+    if (kind === 'eco_act') {
+      if (!i.guild) return void (await i.reply(eph('يعمل داخل السيرفر فقط')));
+      const r = activateTool(i.guild.id, i.user.id, arg);
+      if (r.error) return void (await i.reply(eph(r.error)));
+      return void (await i.update(bagView(i)));
+    }
 
     if (kind === 'eco_top') {
       return void ((await i.deferUpdate(), await i.editReply({ ...(await topMessage(i.guild, arg)), components: [topRow(arg)] })));
