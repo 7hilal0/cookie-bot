@@ -12,6 +12,8 @@ const ROUTES = {
   '/chess': ['chess.html', 'text/html; charset=utf-8'],
   '/chess.html': ['chess.html', 'text/html; charset=utf-8'],
   '/chess.js': ['chess.js', 'text/javascript; charset=utf-8'],
+  '/shop': ['shop.html', 'text/html; charset=utf-8'],
+  '/shop.html': ['shop.html', 'text/html; charset=utf-8'],
 };
 
 export function startWeb(ctx = {}) {

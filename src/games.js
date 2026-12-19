@@ -9,7 +9,7 @@ import {
 } from 'discord.js';
 import { awardWin, fmt, getStats, rollDice, refreshTop, DICE_PER_HOUR } from './economy.js';
 import { renderGamesBanner } from './toppic.js';
-import { signToken, avatarPath } from './arcade-auth.js';
+import { signToken, avatarPath, shopUrl } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
 import { SYMBOLS } from './slot-core.js';
 import { generate } from './ai.js';
@@ -383,7 +383,10 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# هذي اللوحة لك وحدك • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة`))
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger))
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`gm_shop:${ownerId}`).setLabel('متجر').setEmoji('🛒').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
+      )
     );
   const out = { components: [container], flags: MessageFlags.IsComponentsV2 };
   if (banner) out.files = [{ attachment: banner, name: 'games.png' }];
@@ -815,7 +818,7 @@ export async function handleGamesInteraction(i) {
     if (!kind?.startsWith('gm_')) return false;
     if (!i.guild) return void (await i.reply(eph('الألعاب تعمل داخل السيرفر فقط 🎮')));
     // في روم العام: أي لعبة ممنوعة (ما عدا زر الإلغاء)
-    if (kind !== 'gm_cancel' && NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph(`🤐 الألعاب ما تتلعبش في **العام**\n🎮 العب هنا: ${GAMES_ROOM}`)));
+    if (kind !== 'gm_cancel' && kind !== 'gm_shop' && NO_GAMES_ROOM(i.channel)) return void (await i.reply(eph(`🤐 الألعاب ما تتلعبش في **العام**\n🎮 العب هنا: ${GAMES_ROOM}`)));
     gc();
 
     // ===== فوكه 🍒 =====
@@ -838,6 +841,18 @@ export async function handleGamesInteraction(i) {
       const n = parseGuess(i);
       if (n === null) return void (await i.reply(eph('اكتب رقماً من 1 إلى 100 🔢')));
       return void (await doSolo(i, a, n));
+    }
+
+    // ===== زر المتجر 🛒: رابط خاص بك فقط (نفس طريقة اركيد) =====
+    if (kind === 'gm_shop') {
+      if (i.user.id !== a) return void (await i.reply(eph('هذي اللوحة مو لك 🔒 اكتب /العاب لتفتح لوحتك')));
+      const url = shopUrl(i.user, i.member, i.guild.id);
+      if (!url) return void (await i.reply(eph('المتجر مو جاهز بعد 🛒')));
+      return void (await i.reply({
+        content: '🛒 **متجر كوكي** — هذا رابطك الخاص (لا تشاركه مع أحد).',
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('افتح المتجر').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(url))],
+        flags: MessageFlags.Ephemeral,
+      }));
     }
 
     // ===== زر اركيد: رابط خاص بك فقط (يحمل هويتك عشان الدعوات) =====

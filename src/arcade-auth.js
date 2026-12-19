@@ -31,6 +31,14 @@ export function verifyToken(t) {
 export const arcadeBase = () =>
   process.env.ARCADE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
 
+// رابط المتجر الخاص بالعضو: نفس التوكن الموقّع، ومعه صفحة المتجر
+export function shopUrl(user, member, guildId) {
+  const base = arcadeBase();
+  if (!base) return null;
+  const token = signToken({ u: user.id, n: member?.displayName ?? user.displayName ?? user.username, g: guildId, a: avatarPath((member ?? user).displayAvatarURL({ extension: 'png', size: 64 })) });
+  return `${base}/shop?t=${encodeURIComponent(token)}`;
+}
+
 // الأفاتار نخزّنه كمسار قصير داخل التوكن (يقصّر الرابط)، ونرجّعه رابطاً كاملاً عند العرض
 export const avatarPath = (url) =>
   typeof url === 'string' ? url.replace(/^https:\/\/cdn\.discordapp\.com\//, '').replace(/\?.*$/, '').slice(0, 120) : undefined;

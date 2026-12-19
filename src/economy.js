@@ -7,6 +7,7 @@ import {
 import { isBotAdmin } from './perms.js';
 import { csEmoji } from './cs-emoji.js';
 import { renderTop, renderBalance } from './toppic.js';
+import { shopUrl } from './arcade-auth.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -309,7 +310,19 @@ export async function handleEconomyInteraction(i) {
         return void (await announce(i.channel, await syncTop(i.guild)));
       }
 
-      if (cmd === 'متجر') return void (await i.reply(shopView(i.guild)));
+      if (cmd === 'متجر') {
+        await i.reply(shopView(i.guild));
+        // رابط متجر الأدوات الخاص بالعضو في رسالة خاصة، عشان التوكن ما ينكشف في الروم
+        const url = shopUrl(i.user, i.member, i.guild.id);
+        if (url) {
+          await i.followUp({
+            content: '🛒 **متجر الأدوات** — هذا رابطك الخاص (لا تشاركه مع أحد).',
+            components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('افتح متجر الأدوات').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(url))],
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+        }
+        return;
+      }
 
       if (cmd === 'توب') {
         return void ((await i.deferReply(), await i.editReply({ ...(await topMessage(i.guild, 'rich')), components: [topRow('rich')] })));
