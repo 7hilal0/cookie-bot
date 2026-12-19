@@ -326,7 +326,7 @@ const GAMES = {
 
 const WIDE = '\u3164'.repeat(18); // مسافة خفية (ما تنقصّ مثل المسافة العادية)
 const DICE_COOLDOWN = 60_000; // فترة تبريد النرد بعد ما تخلص الرميات المتتالية
-const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+const DICE_FACE = ['🐢', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅']; // 🐢 = صفر
 const PANEL_TTL = 3 * 60_000; // اللوحة تختفي بعد 3 دقايق لو ما اخترت لعبة
 const panelTimers = new Map(); // messageId -> مؤقت الحذف
 
@@ -409,7 +409,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀). ' + DICE_BURST + ' رميات ورا بعض ثم يبرد ' + fmtCd(DICE_COOLDOWN) + '، وحد ' + DICE_PER_HOUR + ' رمية في الساعة.\n-# ' + GIFT + ' 1 - 1000 Cs'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🎲 نرد\nارمِ النرد وخذ جائزة: 🐢 صفر • 1 • 20 • 90 • 160 • 200 • أو **1000** (الأندر 🍀 واحد من مية). ' + DICE_BURST + ' رميات ورا بعض ثم يبرد ' + fmtCd(DICE_COOLDOWN) + '، وحد ' + DICE_PER_HOUR + ' رمية في الساعة.\n-# ' + GIFT + ' 0 - 1000 Cs'))
         .setButtonAccessory(new ButtonBuilder().setCustomId(`gm_dice:${ownerId}`).setLabel('ارمِ').setEmoji('🎲').setStyle(ButtonStyle.Success))
     );
   // فوكه 🍒: تحت النرد
@@ -1106,7 +1106,7 @@ export async function handleGamesInteraction(i) {
       const jackpot = r.prize === 1000;
       await i.editReply({
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gm_dice:${i.user.id}`).setLabel('ارمِ مرة ثانية').setEmoji('🎲').setStyle(ButtonStyle.Success))],
-        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} رميات هالساعة • ${r.burstLeft ? `🎲 ${r.burstLeft} رميات قبل ما يبرد` : `⏳ النرد يبرد ${fmtCd(DICE_COOLDOWN)}`}${r.usedWatch ? ' • ⏱️ ساعة السرعة تخطّت الانتظار' : ''}${r.usedTicket ? ' • 🎟️ تذكرة النرد أعطتك 5 رميات زيادة' : ''}`,
+        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> ${r.prize === 0 ? 'مبروك! حصلت **سلحفاة 🐢** وصفر كمان **0** 😂' : `طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}`}\n-# باقي ${r.rollsLeft} رميات هالساعة • ${r.burstLeft ? `🎲 ${r.burstLeft} رميات قبل ما يبرد` : `⏳ النرد يبرد ${fmtCd(DICE_COOLDOWN)}`}${r.usedWatch ? ' • ⏱️ ساعة السرعة تخطّت الانتظار' : ''}${r.usedTicket ? ' • 🎟️ تذكرة النرد أعطتك 5 رميات زيادة' : ''}`,
         ...no,
       }).catch(() => {});
       vanish(await i.fetchReply().catch(() => null)); // نتيجة النرد تختفي بعد 50 ثانية
