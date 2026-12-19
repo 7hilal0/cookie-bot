@@ -13,6 +13,7 @@ import { makeArcadeBridge } from './chess-invite.js';
 import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './welcome.js';
 import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
+import { handleGeneralChat } from './lurk.js';
 import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
@@ -171,7 +172,10 @@ client.on(Events.MessageCreate, async (m) => {
 
   const isDM = !m.guild;
   // في السيرفر: يرد عند المنشن فقط. في الخاص: يرد على كل رسالة.
-  if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) return;
+  if (!isDM && !m.mentions.has(client.user, { ignoreEveryone: true })) {
+    handleGeneralChat(m, client).catch((e) => console.warn('[lurk]', e?.message ?? e)); // الشات العام: سلام وردود تلقائية
+    return;
+  }
   // نشيل منشن البوت، ومنشن الباقين نخليه اسماً (عشان الأفعال: احضن فلان)
   const known = new Map(); // من منشنهم في رسالته (للأب)
   const text = m.content

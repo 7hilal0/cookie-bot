@@ -264,3 +264,21 @@ export async function chat(channelId, user, text, place = {}) {
   const keepText = out.reply && !(actionReq && gif);
   return { text: keepText ? out.reply.slice(0, 1900) : '', gif };
 }
+
+// ===== وضع المتابعة في الشات العام: رد على رسالة ما أحد ناداك فيها (أو سكوت) =====
+const LURK_RULES = `
+
+[وضع المتابعة] هذي آخر رسائل الشات العام، وما أحد ناداك أو منشنك. آخر سطر هو آخر رسالة، ولسا ما أحد رد عليها. قرّر: هل تقدر ترد عليها ردّاً طبيعياً وحقيقياً؟
+- رد فقط إذا فهمت الرسالة بوضوح وعندك شي تقوله فعلاً: سؤال تعرف جوابه، سلام، سالفة تقدر تتفاعل معها، أو شي عن السيرفر وأوامرك.
+- اجعل reply = null إذا: الرسالة غامضة أو ما فهمتها، سوالف أو نكت داخلية بين أشخاص، كلام موجّه لشخص معين، موضوع ما تعرف عنه، أو حسيت إنك ما تقدر ترد بشكل حقيقي. السكوت أفضل بكثير من رد مخمَّن أو سخيف.
+- ردك قصير جداً (سطر أو سطرين). لا تعتذر، ولا تقول إنك تراقب الشات أو إنك ما ناداك أحد.
+- اجعل gif = null دائماً.`;
+
+// lines: سطور "الاسم: النص" من الأقدم للأحدث. يرجع نص الرد أو null إذا قرر السكوت.
+export async function lurkReply(lines, place = {}) {
+  const system = SYSTEM_PROMPT + knowledgeBlock() + serverMap(place.guild, place.member) + LURK_RULES + OUTPUT_FORMAT + NO_MENTION;
+  const out = parseOutput((await generate(system, [{ role: 'user', text: lines.join('\n') }], true)) || '');
+  const reply = out.reply?.trim();
+  if (!reply || /^null$/i.test(reply)) return null;
+  return reply.replace(/@(everyone|here)/gi, '').slice(0, 1500);
+}
