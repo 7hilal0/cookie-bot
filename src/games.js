@@ -366,7 +366,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ⏳ ${fmtCd(CD_MS.quiz)}`, 'quiz', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧩', 'ذاكرة الإيموجي', 'تظهر 9 إيموجي لـ3 ثواني وتختفي، وتحدد أماكن 3 منها. كل مستوى أصعب وما له نهاية، وغلطة وحدة تخلصها.', `${memPot(1)}+ Cs (تزيد مع كل مستوى) • ⏳ ${fmtCd(CD_MS.mem)}`, 'mem', ButtonStyle.Success));
+    .addSectionComponents(item('🧩', 'ذاكرة الإيموجي', 'لوحة فيها 9 إيموجي، تظهر منها 3 بس لـ3 ثواني وتختفي، وتضغط أماكنها. كل مستوى تزيد إيموجي وما له نهاية، وغلطة وحدة تخلصها.', `${memPot(1)}+ Cs (تزيد مع كل مستوى) • ⏳ ${fmtCd(CD_MS.mem)}`, 'mem', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط
   const arcade = arcadeUrl();
   if (arcade) {
@@ -626,28 +626,30 @@ const quizModeRow = (owner) =>
   );
 
 // ===================== ذاكرة الإيموجي 🧩 =====================
-// تظهر 9 إيموجي في لوحة 3×3 لـ3 ثواني ثم تختفي، وكوكي يسألك عن أماكن 3 منها.
-// كل مستوى أصعب: أماكن أكثر، ثم وقت حفظ أقل، وما له نهاية. غلطة أو انتهاء الوقت = تخلص الجولة.
-// الجائزة تبدأ من 30 وتزيد 10 ثم 20 ثم 30 ثم 40 وتبقى تزيد 40، وتنصرف مرة وحدة عند نهاية الجولة.
+// لوحة 3×3 فيها 9 إيموجي، وتظهر منها 3 بس (عشوائي) لـ3 ثواني ثم تختفي كلها،
+// ولازم تضغط الأماكن اللي ظهرت (بأي ترتيب). كل مستوى تزيد إيموجي، وبعد 6 يقل وقت الحفظ، وما له نهاية.
+// غلطة أو انتهاء الوقت = تخلص الجولة. الجائزة تبدأ من 30 وتزيد 10 ثم 20 ثم 30 ثم 40 وتبقى تزيد 40، وتنصرف عند نهاية الجولة.
 const MEM_VIEW_MS = 3_000; // وقت الحفظ
-const MEM_VIEW_MIN = 1_200; // أقل وقت حفظ في المستويات العالية
-const MEM_ASK_MS = 6_000; // وقت الجواب لكل مكان
+const MEM_VIEW_MIN = 1_000; // أقل وقت حفظ
+const MEM_ASK_BASE = 4_000; // وقت الجواب = هذا + ثانية لكل إيموجي
+const MEM_MAX_SHOW = 6; // أكثر عدد إيموجي تظهر مرة وحدة (بعدها نقلل وقت الحفظ)
 const MEM_STEPS = [10, 20, 30, 40]; // زيادات الجائزة، وآخر رقم يتكرر
 const MEM_FRUIT = ['🍎', '🍏', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍒', '🍑', '🍍', '🥝', '🍅', '🥥'];
 const MEM_ANIMAL = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐺', '🐴'];
 const MEM_MIX = [...MEM_FRUIT, ...MEM_ANIMAL, '🍕', '🍔', '🍟', '🍩', '🍪', '⚽', '🏀', '🎈', '🎁', '🚗', '🚀', '⭐', '🌙', '🌈', '🔥', '💎', '🎵', '🐢', '🐙', '🦋'];
 const memRuns = new Map(); // uid -> id
 const memPot = (level) => { let p = 30; for (let l = 2; l <= level; l++) p += MEM_STEPS[Math.min(l - 2, MEM_STEPS.length - 1)]; return p; };
-const memCount = (level) => Math.min(9, 2 + level); // 3 أماكن في المستوى الأول
-const memViewMs = (level) => (level <= 6 ? MEM_VIEW_MS : Math.max(MEM_VIEW_MIN, MEM_VIEW_MS - (level - 6) * 300));
+const memCount = (level) => Math.min(MEM_MAX_SHOW, 2 + level); // 3 إيموجي في المستوى الأول
+const memViewMs = (level) => Math.max(MEM_VIEW_MIN, MEM_VIEW_MS - Math.max(0, level - (MEM_MAX_SHOW - 2)) * 250);
+const memAskMs = (n) => MEM_ASK_BASE + n * 1000;
 const shuffle = (a) => { const r = [...a]; for (let k = r.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [r[k], r[j]] = [r[j], r[k]]; } return r; };
 
 function memHead(g) {
   const now = g.pot ? ` • 🎁 معك ${fmt(g.pot)}` : '';
-  return `🧩 **ذاكرة الإيموجي** • المستوى **${g.level}** • 🎯 ${g.targets.length} أماكن${now}`;
+  return `🧩 **ذاكرة الإيموجي** • المستوى **${g.level}** • 🎯 ${g.targets.size} إيموجي${now}`;
 }
 
-// حالة الخلايا: hidden | shown | ok (صح، أخضر) | bad (غلط، أحمر)
+// state(k) → { show, style, off } لكل خلية
 function memGrid(g, state) {
   const rows = [];
   for (let r = 0; r < 3; r++) {
@@ -657,7 +659,7 @@ function memGrid(g, state) {
       const st = state(k);
       row.addComponents(
         new ButtonBuilder()
-          .setCustomId(`gm_mem:${g.id}:${g.level}.${g.idx}:${k}`)
+          .setCustomId(`gm_mem:${g.id}:${g.level}:${k}`)
           .setEmoji(st.show ? g.grid[k] : '❓')
           .setStyle(st.style ?? ButtonStyle.Secondary)
           .setDisabled(Boolean(st.off))
@@ -674,27 +676,25 @@ const memStopRow = (g) =>
 
 function memViewPayload(g) {
   return {
-    content: `${memHead(g)}\n👀 **احفظ أماكن الإيموجي!** ثواني وتختفي…\n-# ⏱️ ${(memViewMs(g.level) / 1000).toFixed(1).replace('.0', '')} ث للحفظ • بعدها كوكي يسألك عن أماكن ${g.targets.length} منها`,
+    content: `${memHead(g)}\n👀 **احفظ أماكن الإيموجي اللي ظهرت!** ثواني وتختفي كلها…\n-# ⏱️ ${(memViewMs(g.level) / 1000).toFixed(2).replace(/\.?0+$/, '')} ث للحفظ`,
     embeds: [g.embed],
-    components: [...memGrid(g, () => ({ show: true, off: true })), memStopRow(g)],
+    components: [...memGrid(g, (k) => ({ show: g.targets.has(k), off: true, style: g.targets.has(k) ? ButtonStyle.Primary : ButtonStyle.Secondary })), memStopRow(g)],
     allowedMentions: { parse: [] },
   };
 }
 function memAskPayload(g) {
-  const done = new Set(g.targets.slice(0, g.idx));
   return {
-    content: `${memHead(g)}\n❓ وين كان **${g.grid[g.targets[g.idx]]}**؟ (${g.idx + 1}/${g.targets.length})\n-# ⏱️ جاوب <t:${Math.ceil(g.endAt / 1000)}:R> • ما تقدر تغلط ولا مرة`,
+    content: `${memHead(g)}\n❓ اضغط الأماكن اللي ظهرت فيها الإيموجي (**${g.found.size}/${g.targets.size}**)\n-# ⏱️ باقي <t:${Math.ceil(g.endAt / 1000)}:R> • غلطة وحدة تخلص الجولة`,
     embeds: [g.embed],
-    components: [...memGrid(g, (k) => (done.has(k) ? { show: true, style: ButtonStyle.Success, off: true } : {})), memStopRow(g)],
+    components: [...memGrid(g, (k) => (g.found.has(k) ? { show: true, style: ButtonStyle.Success, off: true } : {})), memStopRow(g)],
     allowedMentions: { parse: [] },
   };
 }
 function memClearPayload(g) {
-  const t = new Set(g.targets);
   return {
-    content: `${memHead(g)}\n✅ **أحسنت!** خلصت المستوى ${g.level} 🎉\n🎁 الجائزة الحين: **${fmt(g.pot)}** • المستوى الجاي أصعب…`,
+    content: `${memHead(g)}\n✅ **أحسنت!** لقيتهم كلهم، خلصت المستوى ${g.level} 🎉\n🎁 الجائزة الحين: **${fmt(g.pot)}** • المستوى الجاي أصعب…`,
     embeds: [g.embed],
-    components: [...memGrid(g, (k) => ({ show: true, off: true, style: t.has(k) ? ButtonStyle.Success : ButtonStyle.Secondary })), memStopRow(g)],
+    components: [...memGrid(g, (k) => ({ show: g.targets.has(k), off: true, style: g.targets.has(k) ? ButtonStyle.Success : ButtonStyle.Secondary })), memStopRow(g)],
     allowedMentions: { parse: [] },
   };
 }
@@ -704,28 +704,23 @@ function memStopTimers(g) { clearTimeout(g.timer); clearTimeout(g.waitTimer); }
 // يجهّز مستوى جديد ويرجّع رسالة الحفظ
 function memBeginLevel(g) {
   g.level++;
-  const pool = g.level >= 4 ? shuffle(Math.random() < 0.5 ? MEM_FRUIT : MEM_ANIMAL) : shuffle(MEM_MIX); // من المستوى 4 كلها من نفس النوع فتتشابه
+  const pool = g.level >= 4 ? shuffle(Math.random() < 0.5 ? MEM_FRUIT : MEM_ANIMAL) : shuffle(MEM_MIX); // من المستوى 4 كلها من نوع واحد فتتشابه
   g.grid = pool.slice(0, 9);
-  g.targets = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, memCount(g.level));
-  g.idx = 0;
+  g.targets = new Set(shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, memCount(g.level)));
+  g.found = new Set();
   g.phase = 'view';
   g.at = Date.now();
   const lv = g.level;
   g.timer = setTimeout(() => {
     if (g.phase !== 'view' || g.level !== lv) return;
     g.phase = 'ask';
-    g.endAt = Date.now() + MEM_ASK_MS;
+    g.endAt = Date.now() + memAskMs(g.targets.size);
     g.msg.edit(memAskPayload(g)).catch(() => {});
-    memArmAsk(g);
+    g.timer = setTimeout(() => {
+      if (g.phase === 'ask' && g.level === lv) memEnd(g, '⌛ انتهى الوقت!');
+    }, memAskMs(g.targets.size));
   }, memViewMs(g.level));
   return memViewPayload(g);
-}
-function memArmAsk(g) {
-  clearTimeout(g.timer);
-  const lv = g.level, ix = g.idx;
-  g.timer = setTimeout(() => {
-    if (g.phase === 'ask' && g.level === lv && g.idx === ix) memEnd(g, '⌛ انتهى الوقت!');
-  }, MEM_ASK_MS);
 }
 
 async function memEnd(g, why, tapped = null) {
@@ -737,19 +732,16 @@ async function memEnd(g, why, tapped = null) {
   cdStart(g.owner, 'mem');
   let extra = '';
   if (g.pot > 0) extra = (await reward({ guild: g.guild, channel: g.channel }, g.owner, g.pot).catch(() => '')).trim();
-  const cleared = g.won;
-  const fail = why.startsWith('❌') || why.startsWith('⌛'); // غلطة أو وقت: نبيّن المكان الصح
-  const miss = fail ? g.targets?.[g.idx] : undefined;
-  const answered = new Set((g.targets ?? []).slice(0, g.idx));
+  const fail = why.startsWith('❌') || why.startsWith('⌛'); // غلطة أو وقت: نبيّن كل الأماكن الصح
   const comps = g.grid
     ? memGrid(g, (k) => ({
-        show: true, off: true,
-        style: k === tapped ? ButtonStyle.Danger : k === miss || answered.has(k) ? ButtonStyle.Success : ButtonStyle.Secondary,
+        show: g.targets.has(k) || k === tapped, off: true,
+        style: k === tapped ? ButtonStyle.Danger : g.found.has(k) ? ButtonStyle.Success : fail && g.targets.has(k) ? ButtonStyle.Primary : ButtonStyle.Secondary,
       }))
     : [];
   vanish(g.msg);
   await g.msg.edit({
-    content: `${memHead(g)}\n${why}\n🏁 خلصت **${Math.max(0, cleared)}** ${cleared === 1 ? 'مستوى' : 'مستويات'}${g.pot ? `\n${extra || `🎁 ${fmt(g.pot)}`}` : '\n(ما ربحت شي هذي المرة، جرّب ثاني 😄)'}\n-# 🔁 تقدر تعيد بعد ${fmtCd(CD_MS.mem)}`,
+    content: `${memHead(g)}\n${why}\n🏁 خلصت **${g.won}** ${g.won === 1 ? 'مستوى' : 'مستويات'}${g.pot ? `\n${extra || `🎁 ${fmt(g.pot)}`}` : '\n(ما ربحت شي هذي المرة، جرّب ثاني 😄)'}\n-# 🔁 تقدر تعيد بعد ${fmtCd(CD_MS.mem)}`,
     embeds: [g.embed],
     components: [...comps, againRow(`mem:${g.owner}`)],
     allowedMentions: { parse: [] },
@@ -761,8 +753,8 @@ async function startMem(i, ch) {
   const no0 = cdCheck(i.user.id, 'mem', i);
   if (no0) return no0;
   const g = {
-    type: 'mem', id: sid(), owner: i.user.id, level: 0, pot: 0, won: 0, phase: 'view', idx: 0,
-    guild: i.guild, channel: ch, embed: header(who(i), '🧩 ذاكرة الإيموجي'), at: Date.now(), grid: null, targets: [],
+    type: 'mem', id: sid(), owner: i.user.id, level: 0, pot: 0, won: 0, phase: 'view',
+    guild: i.guild, channel: ch, embed: header(who(i), '🧩 ذاكرة الإيموجي'), at: Date.now(), grid: null, targets: new Set(), found: new Set(),
   };
   games.set(g.id, g);
   memRuns.set(g.owner, g.id);
@@ -778,25 +770,22 @@ async function startMem(i, ch) {
 
 async function memTap(i, g, tok, cell) {
   if (i.user.id !== g.owner) return i.reply(eph('هذي جولة غيرك 🔒 ابدأ جولتك من /العاب'));
-  if (cell === 'stop' || tok === 'stop') { // وقف واستلم
+  if (tok === 'stop') { // وقف واستلم
     await i.deferUpdate();
     return memEnd(g, '🏁 وقّفت الجولة');
   }
   if (g.phase === 'view') return i.reply(eph('احفظ أول 👀 لسا ما اختفت الإيموجي'));
-  if (g.phase !== 'ask' || tok !== `${g.level}.${g.idx}`) return i.reply(eph('هذي الخطوة خلصت ⌛'));
+  if (g.phase !== 'ask' || tok !== String(g.level)) return i.reply(eph('هذي الخطوة خلصت ⌛'));
   g.at = Date.now();
   const k = Number(cell);
-  if (k !== g.targets[g.idx]) {
+  if (g.found.has(k)) return i.deferUpdate();
+  if (!g.targets.has(k)) {
     await i.deferUpdate();
-    return memEnd(g, `❌ غلط! كان **${g.grid[g.targets[g.idx]]}** في الخانة الخضراء`, k);
+    return memEnd(g, '❌ غلط! هذي الخانة ما ظهر فيها شي، الأماكن الصح بالأزرق 🔵', k);
   }
-  g.idx++;
-  if (g.idx < g.targets.length) { // صح، السؤال اللي بعده
-    g.endAt = Date.now() + MEM_ASK_MS;
-    memArmAsk(g);
-    return i.update(memAskPayload(g));
-  }
-  // خلص المستوى
+  g.found.add(k);
+  if (g.found.size < g.targets.size) return i.update(memAskPayload(g));
+  // لقيتهم كلهم: خلص المستوى
   clearTimeout(g.timer);
   g.phase = 'between';
   g.won++;
@@ -1089,6 +1078,7 @@ export async function handleGamesInteraction(i) {
       await new Promise((res) => setTimeout(res, 1300));
       const jackpot = r.prize === 1000;
       await i.editReply({
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gm_dice:${i.user.id}`).setLabel('ارمِ مرة ثانية').setEmoji('🎲').setStyle(ButtonStyle.Success))],
         content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} رميات هالساعة${r.usedWatch ? ' • ⏱️ ساعة السرعة تخطّت الانتظار' : ''}${r.usedTicket ? ' • 🎟️ تذكرة النرد أعطتك 5 رميات زيادة' : ''}`,
         ...no,
       }).catch(() => {});
