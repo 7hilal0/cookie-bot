@@ -97,6 +97,44 @@ export function chessSettle(gid, { roomId, winnerId = null, prize = 0 }) {
 
 export const refreshTop = async (guild) => announce(null, await syncTop(guild));
 
+// ===== متجر الأدوات 🛒 (ساعة السرعة، تعويذة الحظ، الدرع، تذكرة النرد) =====
+// كل عضو يملك من كل أداة واحدة. السعر عام للسيرفر، يرتفع مع كل شراء، ويرجع للأساس كل يوم (بتوقيت الجزائر).
+export const TOOLS = { stopwatch: 600, ticket: 700, shield: 850, luck: 1000 };
+const algiersDay = () => new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
+function toolShop(g) {
+  const day = algiersDay();
+  if (!g.toolShop || g.toolShop.day !== day) g.toolShop = { day, sold: {}, prices: {} };
+  return g.toolShop;
+}
+const toolPrice = (ts, id) => ts.prices[id] ?? TOOLS[id];
+
+export function shopState(gid, uid) {
+  const g = G(gid), ts = toolShop(g), u = U(g, uid);
+  const prices = {};
+  for (const id of Object.keys(TOOLS)) prices[id] = toolPrice(ts, id);
+  return { balance: u.coins, inventory: { ...(u.tools ?? {}) }, sold: { ...ts.sold }, prices };
+}
+
+// الشراء كله بدون await: الخصم والتسجيل في خطوة وحدة، فما أحد يقدر يشتري مرتين بنفس اللحظة.
+export function shopBuy(gid, uid, id) {
+  if (!Object.hasOwn(TOOLS, id)) return { error: 'أداة غير معروفة' };
+  const g = G(gid), ts = toolShop(g), u = U(g, uid);
+  u.tools ??= {};
+  if (u.tools[id]) return { error: 'عندك هالأداة من قبل، وكل عضو يملك منها واحدة' };
+  const cost = toolPrice(ts, id);
+  if (u.coins < cost) return { error: 'رصيدك ما يكفي' };
+  const before = u.coins, sales = ts.sold[id] ?? 0;
+  u.coins -= cost;
+  u.tools[id] = 1;
+  ts.sold[id] = sales + 1;
+  // الزيادة تتبع رصيد المشتري: 5% عند 2000 Cs (من 1% إلى 10%)، وإذا اشتراها 10 أعضاء أو أكثر اليوم تصير 1%
+  const wealth = Math.min(2, Math.max(0.2, before / 2000));
+  const rise = sales >= 10 ? 0.01 : 0.05 * wealth;
+  ts.prices[id] = Math.round((cost * (1 + rise)) / 5) * 5;
+  save();
+  return shopState(gid, uid);
+}
+
 // ===== فوكه 🍒 (ماكينة الحظ): الخصم والربح في خطوة وحدة بدون await =====
 // 3 لفّات، وبعدها الماكينة تهدّأ ساعة. العدّاد يرجع من الصفر لو ما لعبت ساعة كاملة.
 export const SLOT_SPINS = 3, SLOT_COOLDOWN = 3600_000;

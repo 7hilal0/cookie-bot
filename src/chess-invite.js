@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { signToken, arcadeBase, avatarPath } from './arcade-auth.js';
-import { getStats, escrowOpen, chessSettle, refreshTop } from './economy.js';
+import { getStats, escrowOpen, chessSettle, refreshTop, shopState, shopBuy } from './economy.js';
 
 const PRIZE = 100; // جائزة كل فوز في الشطرنج
 const PRIZE_CAP_PER_HOUR = 10; // حماية من تكرار اللعب لجمع الكوكز
@@ -96,5 +96,14 @@ export function makeArcadeBridge(client) {
     return { ok: true, name: m.displayName };
   }
 
-  return { invite, members, stats, betOpen, settle };
+  // متجر الأدوات: الموقع يطلب والبوت ينفّذ (الرصيد والأسعار والحدود كلها هنا)
+  const shop = {
+    state: (gid, uid) => shopState(gid, uid),
+    buy: (gid, uid, id) => {
+      const r = shopBuy(gid, uid, id);
+      if (!r.error) { const guild = client.guilds.cache.get(gid); if (guild) refreshTop(guild).catch(() => {}); }
+      return r;
+    },
+  };
+  return { invite, members, stats, betOpen, settle, shop };
 }

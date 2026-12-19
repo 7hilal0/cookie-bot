@@ -172,6 +172,25 @@ export async function handleApi(req, res, ctx = {}) {
     const list = (await ctx.members(tok.g)).filter((m) => m.id !== tok.u);
     return json(res, 200, { members: list });
   }
+  // متجر الأدوات (لأصحاب التوكن فقط، والسيرفر هو اللي يتحقق من الرصيد والسعر)
+  if (parts[1] === 'shop') {
+    if (!ctx.shop) return json(res, 503, { error: 'المتجر مو جاهز' });
+    if (limited('shop:' + ip, 240)) return json(res, 429, { error: 'كثرت الطلبات' });
+    const noAuth = 'افتح المتجر من زر متجر في ديسكورد (الرابط ينتهي بعد 12 ساعة)';
+    if (parts[2] === 'state' && req.method === 'GET') {
+      const tok = verifyToken(url.searchParams.get('t'));
+      if (!tok) return json(res, 403, { error: noAuth });
+      return json(res, 200, ctx.shop.state(tok.g, tok.u));
+    }
+    if (parts[2] === 'buy' && req.method === 'POST') {
+      const b = await readBody(req);
+      const tok = verifyToken(b?.t);
+      if (!tok) return json(res, 403, { error: noAuth });
+      const r = ctx.shop.buy(tok.g, tok.u, String(b.item ?? ''));
+      return json(res, r.error ? 400 : 200, r);
+    }
+    return json(res, 404, { error: 'not found' });
+  }
   if (parts[1] !== 'room') return json(res, 404, { error: 'not found' });
 
   // ===== إنشاء غرفة (ضد صديق، أو ضد كوكي، أو مراهنة) =====

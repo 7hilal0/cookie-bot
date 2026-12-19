@@ -384,8 +384,8 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# هذي اللوحة لك وحدك • الحد ${MAX_REWARDS_PER_HOUR} مكافآت بالساعة`))
     .addActionRowComponents(
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`gm_shop:${ownerId}`).setLabel('متجر').setEmoji('🛒').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId(`gm_cancel:${ownerId}`).setLabel('إلغاء').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`gm_shop:${ownerId}`).setLabel('متجر').setEmoji('🛒').setStyle(ButtonStyle.Primary)
       )
     );
   const out = { components: [container], flags: MessageFlags.IsComponentsV2 };
@@ -463,12 +463,15 @@ function quizHead(g) {
   return `🧠 **سؤال ${g.n}** • المستوى ${g.level}/${MAX_LEVEL}: **${LEVELS[g.level - 1][0]}**${g.streak ? ` • 🔥 ${g.streak}` : ''}`;
 }
 
+const QNUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣'];
+const optsText = (g) => g.opts.map((o, k) => `${QNUM[k]} ${o}`).join('\n');
+
 function quizRow(g, reveal = false, picked = null) {
   return new ActionRowBuilder().addComponents(
     ...g.opts.map((o, k) =>
       new ButtonBuilder()
         .setCustomId(`gm_q:${g.id}:${g.n}:${k}`)
-        .setLabel(o.slice(0, 80))
+        .setLabel(String(k + 1))
         .setStyle(reveal && k === g.ans ? ButtonStyle.Success : reveal && k === picked ? ButtonStyle.Danger : ButtonStyle.Secondary)
         .setDisabled(reveal)
     )
@@ -480,7 +483,7 @@ function quizAskView(g) {
   const who = g.mode === 'solo'
     ? `-# 👤 فردي: <@${g.owner}> بس يجاوب • الصح يعطي ${fmt(quizReward(g.level))} ويكمّلك لسؤال أصعب`
     : `-# 👥 جماعي: أول من يجاوب صح يفوز بـ ${fmt(quizReward(g.level))} • كل واحد له محاولة وحدة`;
-  return `${quizHead(g)}\n## ${g.q}\n⏱️ ${timeBar(left, QUIZ_TIME[g.mode])}\n${who}`;
+  return `${quizHead(g)}\n## ${g.q}\n${optsText(g)}\n⏱️ ${timeBar(left, QUIZ_TIME[g.mode])}\n${who}`;
 }
 
 // كل التعديلات على رسالة اللعبة تمشي بالدور عشان ما يكتب العدّاد فوق النتيجة
@@ -523,7 +526,7 @@ function endQuiz(g, why, picked = null) {
   const sum = g.mode === 'solo'
     ? `🏁 جاوبت صح **${g.streak}** ${g.streak === 1 ? 'سؤال' : 'أسئلة'} ووصلت المستوى **${g.level}** (${LEVELS[g.level - 1][0]})`
     : `🏁 انتهت الجولة بعد **${g.n}** ${g.n === 1 ? 'سؤال' : 'أسئلة'}${g.winners.size ? `\n🏆 ${[...g.winners].map(([u, c]) => `<@${u}> ×${c}`).join(' • ')}` : ''}`;
-  const reveal = g.q ? `\n${g.q}\n✅ الجواب: **${g.opts[g.ans]}**` : '';
+  const reveal = g.q ? `\n${g.q}\n${optsText(g)}\n✅ الجواب: **${g.opts[g.ans]}**` : '';
   vanish(g.msg);
   return quizEdit(g, {
     content: `${quizHead(g)}\n${why}${reveal}\n\n${sum}\n-# 🔁 تقدر تعيد بعد دقيقة`,
@@ -572,7 +575,7 @@ async function quizAnswer(i, g, qn, k) {
   const extra = (await reward(i, i.user.id, coins)).trim();
   g.streak++;
   g.winners.set(i.user.id, (g.winners.get(i.user.id) ?? 0) + 1);
-  const solved = `${quizHead(g)}\n${g.q}\n✅ <@${i.user.id}> جاوب صح: **${g.opts[g.ans]}** 🎉 ${extra}`;
+  const solved = `${quizHead(g)}\n${g.q}\n${optsText(g)}\n✅ <@${i.user.id}> جاوب صح: **${g.opts[g.ans]}** 🎉 ${extra}`;
   const nextLevel = Math.min(MAX_LEVEL, g.level + 1);
   if (g.mode === 'solo') {
     await quizEdit(g, {

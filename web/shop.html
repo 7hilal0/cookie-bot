@@ -241,7 +241,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
    prices = سعر كل أداة الحين (يرجع للأساس كل يوم بتوقيت الجزائر). بعد كل شراء: الزيادة = 5% × (رصيد المشتري قبل الشراء ÷ 2000، بين 0.2 و2)، وإذا اشتراها 10 أعضاء أو أكثر اليوم تصير 1% بس، مقرّب لأقرب 5 Cs.
    sold = عدد اللي اشتروا كل أداة اليوم.
    السيرفر هو اللي يتحقق من السعر والرصيد وإن العضو ما عنده الأداة، مو الصفحة. */
-const SHOP_API = '';
+const SHOP_API = '/api/shop';
 
 const ITEMS = [
   { id: 'stopwatch', model: 'stopwatch', name: 'ساعة السرعة', price: 600,
@@ -283,7 +283,7 @@ function priceOf(it) {
 async function loadState() {
   if (demo) { state = demoLoad(); return; }
   const r = await fetch(`${SHOP_API}/state?t=${encodeURIComponent(token)}`);
-  if (!r.ok) throw new Error('تعذر تحميل رصيدك');
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'تعذر تحميل رصيدك');
   state = await r.json();
 }
 
