@@ -28,6 +28,9 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('رصيد').setDescription('اعرض رصيدك أو رصيد شخص').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اختياري: شخص ثاني').setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('نهب').setDescription('انهب كوكز شخص 🥷 (50% تنجح، و50% كوكي يقبض عليك ويخصم منك)').setDMPermission(false)
+    .addUserOption((o) => o.setName('الشخص').setDescription('اللي تبي تنهبه').setRequired(true)),
   new SlashCommandBuilder().setName('راتب').setDescription('استلم راتبك اليومي من الكوكز 🍪').setDMPermission(false),
   new SlashCommandBuilder().setName('متجر').setDescription('حقيبتك وزر دخول متجر الأدوات 🛒').setDMPermission(false),
   new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب').setDMPermission(false),

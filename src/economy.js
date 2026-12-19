@@ -383,12 +383,54 @@ function bagView(i) {
   return { embeds: [e], components: rows, flags: MessageFlags.Ephemeral };
 }
 
+// ===== /نهب 🥷: نصفها تنجح ونصفها كوكي يقبض عليك =====
+const ROB_MIN_COINS = 100; // أقل رصيد للناهب والمنهوب
+const ROB_COOLDOWN = 5 * 60_000; // كل ناهب ينهب مرة كل 5 دقايق
+const ROB_PROTECT = 10 * 60_000; // اللي اننهب ما ينهب ثاني خلال 10 دقايق
+const ROB_PCT = [0.05, 0.15]; // المبلغ من 5% إلى 15% من الرصيد
+const ROB_LIMITS = [20, 500]; // وأقل شي 20 وأكثر شي 500
+const robAmount = (coins) => {
+  const pct = ROB_PCT[0] + Math.random() * (ROB_PCT[1] - ROB_PCT[0]);
+  return Math.max(ROB_LIMITS[0], Math.min(ROB_LIMITS[1], Math.round(coins * pct)));
+};
+const inSecs = (ms) => `<t:${Math.ceil((Date.now() + ms) / 1000)}:R>`;
+async function robCommand(i, g) {
+  const target = i.options.getUser('الشخص', true);
+  if (target.bot) return i.reply(eph('كوكي وأصحابه البوتات ما عندهم فلوس تنهبها 🤖'));
+  if (target.id === i.user.id) return i.reply(eph('تنهب نفسك؟ 😄 اختر شخصاً غيرك'));
+  const thief = U(g, i.user.id), victim = U(g, target.id);
+  const wait = (thief.lastRob ?? 0) + ROB_COOLDOWN - Date.now();
+  if (wait > 0) return i.reply(eph(`🥷 لسا الشرطة تدوّر عليك! تنهب مرة ثانية ${inSecs(wait)} ⏳`));
+  if (thief.coins < ROB_MIN_COINS) return i.reply(eph(`ما ينفع تنهب وجيبك فاضي 😅 لازم يكون معك ${ROB_MIN_COINS} على الأقل عشان تدفع الغرامة لو انمسكت`));
+  if (victim.coins < ROB_MIN_COINS) return i.reply(eph(`<@${target.id}> جيبه ما فيه شي يستاهل 🤏`));
+  const safe = (victim.robbedAt ?? 0) + ROB_PROTECT - Date.now();
+  if (safe > 0) return i.reply(eph(`🛡️ <@${target.id}> انسرق قبل شوي والناس حوله منتبهين، جرّب ${inSecs(safe)}`));
+  thief.lastRob = Date.now(); // يبدأ العد فوراً عشان ما يتكرر الأمر أثناء التشويق
+  save();
+  await i.reply({ content: `🥷 <@${i.user.id}> يتسلل ناحية <@${target.id}>… 🌙`, allowedMentions: { users: [target.id] } });
+  await new Promise((r) => setTimeout(r, 1800));
+  const win = Math.random() < 0.5; // 50 / 50
+  let text;
+  if (win) {
+    const amt = Math.min(robAmount(victim.coins), victim.coins);
+    victim.coins -= amt; thief.coins += amt; victim.robbedAt = Date.now();
+    text = `🥷💰 <@${i.user.id}> نهب <@${target.id}> وهرب بـ **${fmt(amt)}**!\nرصيدك الآن: ${fmt(thief.coins)}`;
+  } else {
+    const fine = Math.min(robAmount(thief.coins), thief.coins);
+    thief.coins -= fine;
+    text = `🚨👮 كوكي قبض على <@${i.user.id}> وهو يحاول ينهب <@${target.id}>!\nانخصم منك غرامة **${fmt(fine)}**\nرصيدك الآن: ${fmt(thief.coins)}`;
+  }
+  save();
+  await i.editReply({ content: text, allowedMentions: { users: [target.id] } }).catch(() => {});
+  await announce(i.channel, await syncTop(i.guild)).catch(() => {});
+}
+
 // يرجع true إذا تعامل مع التفاعل
 export async function handleEconomyInteraction(i) {
   try {
     // ===== أوامر =====
     if (i.isChatInputCommand()) {
-      const names = ['رصيد', 'راتب', 'متجر', 'توب', 'ادارة'];
+      const names = ['رصيد', 'راتب', 'نهب', 'متجر', 'توب', 'ادارة'];
       if (!names.includes(i.commandName)) return false;
       // أوامر الإدارة كلها تحت /ادارة (أوامر فرعية)
       const cmd = i.commandName === 'ادارة' ? i.options.getSubcommand() : i.commandName;
@@ -423,6 +465,8 @@ export async function handleEconomyInteraction(i) {
         await i.reply(`استلمت راتبك اليومي: **${fmt(DAILY)}** 🎉\nرصيدك الآن: ${fmt(u.coins)}`);
         return void (await announce(i.channel, await syncTop(i.guild)));
       }
+
+      if (cmd === 'نهب') return void (await robCommand(i, g));
 
       if (cmd === 'متجر') return void (await i.reply(bagView(i)));
 
