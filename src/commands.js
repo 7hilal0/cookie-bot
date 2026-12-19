@@ -29,7 +29,7 @@ export const commands = [
     .setName('رصيد').setDescription('اعرض رصيدك أو رصيد شخص').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اختياري: شخص ثاني').setRequired(false)),
   new SlashCommandBuilder().setName('راتب').setDescription('استلم راتبك اليومي من الكوكز 🍪').setDMPermission(false),
-  new SlashCommandBuilder().setName('متجر').setDescription('متجر السيرفر: اشترِ رتباً ومنتجات بالكوكز').setDMPermission(false),
+  new SlashCommandBuilder().setName('متجر').setDescription('حقيبتك وزر دخول متجر الأدوات 🛒').setDMPermission(false),
   new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب').setDMPermission(false),
   // ===== أوامر الإدارة (لصاحب رتبة الإدارة العليا / الأدمن) =====
   new SlashCommandBuilder()

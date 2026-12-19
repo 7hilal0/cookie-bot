@@ -7,7 +7,7 @@ import {
   MediaGalleryBuilder, MediaGalleryItemBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
-import { awardWin, fmt, getStats, rollDice, refreshTop, DICE_PER_HOUR } from './economy.js';
+import { awardWin, fmt, getStats, rollDice, refreshTop, DICE_PER_HOUR, hasTool, takeTool, luckBoost } from './economy.js';
 import { renderGamesBanner } from './toppic.js';
 import { signToken, avatarPath, shopUrl } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
@@ -56,21 +56,34 @@ const cdStart = (uid, key) => cooldowns.set(`${uid}:${key}`, Date.now() + CD_MS[
 const cdMsg = (until, name) =>
   eph(`⏳ **${name}** في فترة تهدئة، ترجع تلعبها <t:${Math.ceil(until / 1000)}:T>`);
 const CD_NAME = { rpsBot: 'حجرة ورقة مقص ضد كوكي', rpsPvp: 'حجرة ورقة مقص ضد صديق', tttBot: 'إكس أو ضد كوكي', tttPvp: 'إكس أو ضد صديق', guess: 'خمّن الرقم', quiz: 'السؤال' };
-// يرجّع رسالة رفض لو اللعبة لسا تهدّأ، أو null ويبدأ التهدئة
-function useCooldown(uid, key) {
+// ساعة السرعة ⏱️: لو اللعبة في تهدئة وعندك الأداة، تنصرف تلقائياً وتتخطى الانتظار
+function trySpeed(i, uid, key) {
+  if (!i?.guild || !takeTool(i.guild.id, uid, 'stopwatch')) return false;
+  cooldowns.delete(`${uid}:${key}`);
+  i.channel?.send({ content: `⏱️ <@${uid}> استخدم **ساعة السرعة** وتخطّى وقت الانتظار!`, allowedMentions: { parse: [] } })
+    .then((m) => vanish(m)).catch(() => {});
+  return true;
+}
+// فحص بدون صرف الأداة (للوحات اللي بعدها فحص حقيقي): يرفض فقط لو ما عندك ساعة سرعة
+const cdPeek = (i, key) => {
+  const u = cdUntil(i.user.id, key);
+  return u && !(i.guild && hasTool(i.guild.id, i.user.id, 'stopwatch')) ? cdMsg(u, CD_NAME[key]) : null;
+};
+// تهدئة بدون ما تبدأ العد (تستعمل لما التهدئة تبدأ بعد نهاية اللعبة)
+const cdCheck = (uid, key, i) => {
   const u = cdUntil(uid, key);
-  if (u) return cdMsg(u, CD_NAME[key]);
+  if (!u || trySpeed(i, uid, key)) return null;
+  return cdMsg(u, CD_NAME[key]);
+};
+// يرجّع رسالة رفض لو اللعبة لسا تهدّأ، أو null ويبدأ التهدئة
+function useCooldown(uid, key, i) {
+  const no = cdCheck(uid, key, i);
+  if (no) return no;
   cdStart(uid, key);
   return null;
 }
-
-// تهدئة بدون ما تبدأ العد (تستعمل لما التهدئة تبدأ بعد نهاية اللعبة)
-const cdCheck = (uid, key) => {
-  const u = cdUntil(uid, key);
-  return u ? cdMsg(u, CD_NAME[key]) : null;
-};
-const gameCooldown = (uid, game, vsBot) =>
-  game === 'ttt' ? cdCheck(uid, `ttt${vsBot ? 'Bot' : 'Pvp'}`) : useCooldown(uid, `${game}${vsBot ? 'Bot' : 'Pvp'}`);
+const gameCooldown = (uid, game, vsBot, i) =>
+  game === 'ttt' ? cdCheck(uid, `ttt${vsBot ? 'Bot' : 'Pvp'}`, i) : useCooldown(uid, `${game}${vsBot ? 'Bot' : 'Pvp'}`, i);
 
 // ----- كوكي يخسر متعمد: بعد 4 انتصارات متتالية عليه، يبدأ يخسر -----
 const BOT_STREAK = new Map(); // uid -> عدد الانتصارات المتتالية على كوكي
@@ -101,8 +114,9 @@ const withoutAgain = (m) =>
 async function reward(i, uid, coins) {
   if (!canReward(uid)) return '\n(وصلت حد المكافآت لهذي الساعة ⏳)';
   rewardLog.get(uid).push(Date.now());
-  await awardWin(i.guild, uid, coins, i.channel);
-  return `\n🎁 +${fmt(coins)}`;
+  const lk = luckBoost(i.guild.id, uid, coins); // تعويذة الحظ 🍀 تضاعف الجائزة
+  await awardWin(i.guild, uid, lk.coins, i.channel);
+  return `\n🎁 +${fmt(lk.coins)}${lk.used ? ' 🍀 (تعويذة الحظ ×2)' : ''}`;
 }
 
 // ----- تعليقات كوكي -----
@@ -538,8 +552,8 @@ function endQuiz(g, why, picked = null) {
 async function startQuiz(i, ch, mode) {
   const runKey = mode === 'solo' ? `s:${i.user.id}` : `g:${ch.id}`;
   if (quizRuns.has(runKey)) return eph(mode === 'solo' ? 'عندك جولة أسئلة شغالة الحين 🧠' : 'فيه جولة أسئلة جماعية شغالة في هذي القناة 👥');
-  const u = cdUntil(i.user.id, 'quiz');
-  if (u) return cdMsg(u, CD_NAME.quiz);
+  const no0 = cdCheck(i.user.id, 'quiz', i);
+  if (no0) return no0;
   const id = sid();
   const w = who(i);
   const g = {
@@ -666,7 +680,7 @@ function soloStart(i) {
   const k = `${i.channelId}:${i.user.id}`;
   let g = soloGames.get(k);
   if (!g || Date.now() - g.at > SOLO_TTL) {
-    const no = useCooldown(i.user.id, 'guess');
+    const no = useCooldown(i.user.id, 'guess', i);
     if (no) return i.reply(no);
     g = { secret: 1 + Math.floor(Math.random() * 100), tries: 0, lo: 1, hi: 100, log: [], at: Date.now(), w: who(i) };
     soloGames.set(k, g);
@@ -717,7 +731,7 @@ async function groupStart(i, again = false) {
     const busy = 'فيه لعبة جماعية شغالة في هذي القناة الحين 👥';
     return again ? i.reply(eph(busy)) : i.update({ content: busy, components: [] });
   }
-  const no = useCooldown(i.user.id, 'guess');
+  const no = useCooldown(i.user.id, 'guess', i);
   if (no) return i.reply(no);
   const g = {
     secret: 1 + Math.floor(Math.random() * 100), lo: 1, hi: 100, log: [], tries: 0,
@@ -889,7 +903,7 @@ export async function handleGamesInteraction(i) {
       await new Promise((res) => setTimeout(res, 1300));
       const jackpot = r.prize === 1000;
       await i.editReply({
-        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} من ${DICE_PER_HOUR} رميات هالساعة`,
+        content: `${jackpot ? '🎉🎉 **جاكبوت!** ' : ''}🎲 [ ${DICE_FACE[r.face]} ] <@${i.user.id}> طلع له **${fmt(r.prize)}**${jackpot ? ' 🤑' : ''}\n-# باقي ${r.rollsLeft} رميات هالساعة${r.usedWatch ? ' • ⏱️ ساعة السرعة تخطّت الانتظار' : ''}${r.usedTicket ? ' • 🎟️ تذكرة النرد أعطتك 5 رميات زيادة' : ''}`,
         ...no,
       }).catch(() => {});
       vanish(await i.fetchReply().catch(() => null)); // نتيجة النرد تختفي بعد 50 ثانية
@@ -926,8 +940,8 @@ export async function handleGamesInteraction(i) {
       if (game === 'quiz') {
         const mode = p1 === 'group' ? 'group' : 'solo';
         if (mode === 'solo' && i.user.id !== p2) return void (await i.reply(eph('هذي جولة ثانية 🔒 ابدأ جولتك من /العاب')));
-        const u = cdUntil(i.user.id, 'quiz');
-        if (u) return void (await i.reply(cdMsg(u, CD_NAME.quiz)));
+        const no0 = cdPeek(i, 'quiz');
+        if (no0) return void (await i.reply(no0));
         await i.update({ components: withoutAgain(i.message) });
         const no = await startQuiz(i, await chanOf(i), mode);
         if (no) await i.followUp(no);
@@ -941,7 +955,7 @@ export async function handleGamesInteraction(i) {
       if (game === 'rps' || game === 'ttt') {
         const vsBot = p2 === 'bot';
         if (![p1, p2].includes(i.user.id)) return void (await i.reply(eph('هذي اللعبة مو لك 🔒 ابدأ لعبتك من /العاب')));
-        const no = gameCooldown(i.user.id, game, vsBot);
+        const no = gameCooldown(i.user.id, game, vsBot, i);
         if (no) return void (await i.reply(no));
         const opp = vsBot ? null : { id: i.user.id === p1 ? p2 : p1 };
         await i.update({ components: withoutAgain(i.message) });
@@ -968,14 +982,14 @@ export async function handleGamesInteraction(i) {
         return void (await closePanel());
       }
       if (a === 'quiz') {
-        const u = cdUntil(i.user.id, 'quiz');
-        if (u) return void (await i.reply(cdMsg(u, CD_NAME.quiz)));
+        const no0 = cdPeek(i, 'quiz');
+        if (no0) return void (await i.reply(no0));
         await i.reply({ content: 'اختار طور الأسئلة 🧠\n👤 **فردي**: 20 ثانية لكل سؤال، وكل جواب صح يكمّلك لسؤال أصعب\n👥 **جماعي**: 30 ثانية لكل سؤال، وأول من يجاوب صح في القناة يفوز', components: [quizModeRow(owner)], flags: MessageFlags.Ephemeral });
         return void (await closePanel());
       }
       if (a === 'guess') {
-        const u = cdUntil(i.user.id, 'guess');
-        if (u) return void (await i.reply(cdMsg(u, CD_NAME.guess)));
+        const no0 = cdPeek(i, 'guess');
+        if (no0) return void (await i.reply(no0));
         await i.reply({ content: 'اختار طور اللعب 🔢', components: [modeRow(owner)], flags: MessageFlags.Ephemeral });
         return void (await closePanel());
       }
@@ -995,7 +1009,7 @@ export async function handleGamesInteraction(i) {
         if (opp.bot) return void (await i.update({ ...pickerView(a), content: 'ما أقدر ألعب مع البوتات 🤖 اختر شخصاً غيره:' }));
         if (opp.id === i.user.id) return void (await i.update({ ...pickerView(a), content: 'تلعب ضد نفسك؟ 😄 اختر شخصاً غيرك:' }));
       }
-      const no = gameCooldown(i.user.id, a, !opp);
+      const no = gameCooldown(i.user.id, a, !opp, i);
       if (no) return void (await i.update({ content: no.content, components: [] }));
       const payload = a === 'rps' ? newRps(i.user.id, opp, who(i)) : newTtt(i.user.id, opp, who(i));
       await i.update({ content: 'تم ✅ بدأت اللعبة في القناة', components: [] });

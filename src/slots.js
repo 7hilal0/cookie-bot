@@ -61,7 +61,8 @@ function finalText(uid, r) {
     : payout === bet ? '🤝 رجع لك رهانك بالضبط'
     : payout > 0 ? `😅 رجع لك ${fmt(payout)} (صافي -${num(-net)})`
     : `💸 خسرت ${fmt(bet)}`;
-  return `${frame({ uid, bet, grid, locked: 3 })}\n\n${lines}\n\n${sum}\n💰 رصيدك: ${fmt(coins)}\n${r.coolUntil ? coolMsg(r.coolUntil) : `🎟️ باقي لك ${r.spinsLeft} من ${SLOT_SPINS} لفّات`}\n-# ${PAYTABLE}`;
+  const shield = r.shielded ? `\n🛡️ الدرع حماك ورجّع لك **${fmt(r.shielded)}**` : '';
+  return `${frame({ uid, bet, grid, locked: 3 })}\n\n${lines}\n\n${sum}${shield}\n💰 رصيدك: ${fmt(coins)}\n${r.coolUntil ? coolMsg(r.coolUntil) : `🎟️ باقي لك ${r.spinsLeft} من ${SLOT_SPINS} لفّات`}\n-# ${PAYTABLE}`;
 }
 
 function buttons(uid, bet, coins) {

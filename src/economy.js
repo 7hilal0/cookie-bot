@@ -100,6 +100,26 @@ export const refreshTop = async (guild) => announce(null, await syncTop(guild));
 // ===== متجر الأدوات 🛒 (ساعة السرعة، تعويذة الحظ، الدرع، تذكرة النرد) =====
 // كل عضو يملك من كل أداة واحدة. السعر عام للسيرفر، يرتفع مع كل شراء، ويرجع للأساس كل يوم (بتوقيت الجزائر).
 export const TOOLS = { stopwatch: 600, ticket: 700, shield: 850, luck: 1000 };
+export const TOOL_INFO = {
+  stopwatch: { name: 'ساعة السرعة', emoji: '⏱️', desc: 'تلغي وقت الانتظار تلقائياً أول ما تعلق فيه (حجرة ورقة مقص، إكس أو، خمّن الرقم، الأسئلة، النرد)' },
+  luck: { name: 'تعويذة الحظ', emoji: '🍀', desc: 'تضاعف جائزة فوزك الجاي ×2 (حجرة ورقة مقص، إكس أو، خمّن الرقم، الأسئلة)' },
+  shield: { name: 'الدرع', emoji: '🛡️', desc: 'إذا خسرت في فوكه 🍒، يرجّع لك نص خسارتك' },
+  ticket: { name: 'تذكرة النرد', emoji: '🎟️', desc: 'تعطيك 5 رميات نرد زيادة لما تخلص رمياتك الـ15 في الساعة' },
+};
+// الأدوات تنصرف تلقائياً وقت الحاجة. هذي ترجع true وتشيل الأداة من الحقيبة لو كانت موجودة.
+export function takeTool(gid, uid, id) {
+  const u = db.guilds[gid]?.users?.[uid];
+  if (!u?.tools?.[id]) return false;
+  delete u.tools[id];
+  save();
+  return true;
+}
+export const hasTool = (gid, uid, id) => Boolean(db.guilds[gid]?.users?.[uid]?.tools?.[id]);
+export const getTools = (gid, uid) => ({ ...(db.guilds[gid]?.users?.[uid]?.tools ?? {}) });
+// تعويذة الحظ: تضاعف جائزة واحدة
+export function luckBoost(gid, uid, coins) {
+  return takeTool(gid, uid, 'luck') ? { coins: coins * 2, used: true } : { coins, used: false };
+}
 const algiersDay = () => new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
 function toolShop(g) {
   const day = algiersDay();
@@ -152,12 +172,19 @@ export function playSlots(gid, uid, bet, spinFn) {
   if (now - (u.slotLast ?? 0) > SLOT_COOLDOWN) u.slotN = 0; // ساعة بدون لعب: نبدأ من جديد
   const r = spinFn(bet); // { grid, wins, payout }
   u.coins += r.payout - bet;
+  // الدرع: لو خسرت (الراجع أقل من الرهان) يرجّع لك نص الخسارة
+  let shielded = 0;
+  if (r.payout < bet && u.tools?.shield) {
+    shielded = Math.floor((bet - r.payout) / 2);
+    delete u.tools.shield;
+    u.coins += shielded;
+  }
   u.slotLast = now;
   u.slotN = (u.slotN ?? 0) + 1;
   let coolUntil = 0, spinsLeft = SLOT_SPINS - u.slotN;
   if (u.slotN >= SLOT_SPINS) { u.slotUntil = coolUntil = now + SLOT_COOLDOWN; u.slotN = 0; spinsLeft = 0; }
   save();
-  return { ok: true, ...r, bet, coins: u.coins, spinsLeft, coolUntil };
+  return { ok: true, ...r, bet, coins: u.coins, spinsLeft, coolUntil, shielded };
 }
 
 // ===== النرد 🎲: ستة وجوه، الأخير (1000) أندر شوي من الباقي =====
@@ -168,11 +195,21 @@ export const DICE_PER_HOUR = 15; // حد الرميات في الساعة
 export function rollDice(gid, uid, cooldownMs) {
   const u = U(G(gid), uid);
   const now = Date.now();
-  const left = (u.lastDice ?? 0) + cooldownMs - now;
-  if (left > 0) return { ok: false, left };
   // آخر ساعة: نخلي بس الرميات اللي صارت خلال 60 دقيقة
   u.diceLog = (u.diceLog ?? []).filter((t) => now - t < 3600_000);
-  if (u.diceLog.length >= DICE_PER_HOUR) return { ok: false, left: u.diceLog[0] + 3600_000 - now, limit: true };
+  const atHourLimit = u.diceLog.length >= DICE_PER_HOUR;
+  // حد الساعة: يتخطاه رصيد الرميات الزيادة، أو تذكرة النرد (5 رميات)
+  if (atHourLimit && !(u.diceExtra > 0) && !u.tools?.ticket) return { ok: false, left: u.diceLog[0] + 3600_000 - now, limit: true };
+  const left = (u.lastDice ?? 0) + cooldownMs - now;
+  let usedWatch = false, usedTicket = false;
+  if (left > 0) {
+    if (!u.tools?.stopwatch) return { ok: false, left };
+    delete u.tools.stopwatch; usedWatch = true; // ساعة السرعة تلغي وقت الانتظار
+  }
+  if (atHourLimit) {
+    if (u.diceExtra > 0) u.diceExtra -= 1;
+    else { delete u.tools.ticket; u.diceExtra = 4; usedTicket = true; } // 5 رميات: هذي واحدة وباقي 4
+  }
   let r = Math.random() * 100, face = 0;
   for (; face < DICE_FACES.length - 1; face++) { r -= DICE_WEIGHTS[face]; if (r < 0) break; }
   const prize = DICE_FACES[face];
@@ -180,7 +217,7 @@ export function rollDice(gid, uid, cooldownMs) {
   u.diceLog.push(now);
   u.coins += prize;
   save();
-  return { ok: true, prize, face, rollsLeft: DICE_PER_HOUR - u.diceLog.length };
+  return { ok: true, prize, face, rollsLeft: Math.max(0, DICE_PER_HOUR - u.diceLog.length) + (u.diceExtra ?? 0), usedWatch, usedTicket };
 }
 
 export const fmt = (n) => `${Math.round(n).toLocaleString('en')} ${CUR_SHORT} ${csEmoji()}`;
@@ -349,17 +386,19 @@ export async function handleEconomyInteraction(i) {
       }
 
       if (cmd === 'متجر') {
-        await i.reply(shopView(i.guild));
-        // رابط متجر الأدوات الخاص بالعضو في رسالة خاصة، عشان التوكن ما ينكشف في الروم
+        // حقيبتك + زر يفتح متجر الأدوات برابطك الخاص (الرسالة تظهر لك وحدك، فالتوكن ما ينكشف)
+        const tools = getTools(i.guild.id, i.user.id);
+        const owned = Object.keys(TOOL_INFO).filter((id) => tools[id]);
+        const e = new EmbedBuilder().setColor(0x2f7de1).setTitle('🎒 حقيبتك')
+          .setDescription(owned.length
+            ? owned.map((id) => `${TOOL_INFO[id].emoji} **${TOOL_INFO[id].name}**\n-# ${TOOL_INFO[id].desc}`).join('\n\n')
+            : 'حقيبتك فاضية! ادخل المتجر واشترِ أول أداة 🛒')
+          .setFooter({ text: `رصيدك: ${Math.round(U(G(i.guild.id), i.user.id).coins).toLocaleString('en')} ${CUR_SHORT} • الأدوات تنصرف تلقائياً وقت الحاجة` });
         const url = shopUrl(i.user, i.member, i.guild.id);
-        if (url) {
-          await i.followUp({
-            content: '🛒 **متجر الأدوات** — هذا رابطك الخاص (لا تشاركه مع أحد).',
-            components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('افتح متجر الأدوات').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(url))],
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
-        }
-        return;
+        const row = url
+          ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('دخول المتجر').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(url))]
+          : [];
+        return void (await i.reply({ embeds: [e], components: row, flags: MessageFlags.Ephemeral }));
       }
 
       if (cmd === 'توب') {
