@@ -172,9 +172,16 @@ const ACTIONS = [
 // يُعتبر طلب حركة فقط إذا بدأت الرسالة بالفعل (بعد "كوكي" أو "يا" اختيارياً)
 // وليست نفياً أو سؤالاً، مثل: "لا تضحك" أو "ليش تبكي؟" أو "هل ترقص؟"
 const NEGATION = /^(لا|ما|ليش|لماذا|ليه|هل|مو|مب|don'?t|why|do you)(\s|$)/i;
+// كلمات تمهيد ولطف قبل الفعل: "طيب ممكن ترقص" = "ارقص"
+const FILLER = /^(طيب|طب|اوكي|ok|يلا|يالله|ممكن|لو\s+سمحت|بليز|please|plz|pls|تقدر|تكدر|تقدري|حبيبي|بابا|can\s+you|could\s+you|يا)(\s+|[،,]\s*)/i;
+// "ممكن/تقدر ترقص؟" طلب مهذب وليس سؤالاً
+const POLITE = /(^|\s)(ممكن|تقدر|تكدر|تقدري|لو\s+سمحت|بليز|please|plz|pls|can\s+you|could\s+you)(\s|$)/i;
 function actionGif(text) {
   let t = String(text ?? '').trim().replace(/^(يا\s+)?(كوكي|cookie)[\s،,]*/i, '').replace(/^يا\s+/, '');
-  if (!t || NEGATION.test(t) || /[؟?]\s*$/.test(t)) return null;
+  const polite = POLITE.test(t);
+  for (let i = 0; i < 5 && FILLER.test(t); i++) t = t.replace(FILLER, '').trim();
+  t = t.replace(/^(يا\s+)?(كوكي|cookie)[\s،,]*/i, '').trim();
+  if (!t || NEGATION.test(t) || (!polite && /[؟?]\s*$/.test(t))) return null;
   const head = t.split(/\s+/).slice(0, 2).join(' '); // أول كلمتين فقط
   for (const [re, q] of ACTIONS) if (re.test(head)) return q;
   return null;
