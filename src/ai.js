@@ -48,18 +48,22 @@ export function resetHistory(channelId) {
 }
 
 // شكل الرد المطلوب من Gemini (يمنع الـ JSON المكسور)
-const REPLY_SCHEMA = {
+// gif قبل الحقول الطويلة، وحقول ماما لا تُطلب إلا معها: النموذج كان يملؤها حشواً حتى ينقطع الرد ويضيع الـ GIF
+const replySchema = (mom) => ({
   type: 'OBJECT',
   properties: {
     reply: { type: 'STRING', nullable: true },
+    gif: { type: 'STRING', nullable: true },
     mood_change: { type: 'INTEGER' },
     facts: { type: 'ARRAY', items: { type: 'OBJECT', properties: { about: { type: 'STRING' }, fact: { type: 'STRING' } } } },
-    mom_terms: { type: 'ARRAY', items: { type: 'OBJECT', properties: { term: { type: 'STRING' }, meaning: { type: 'STRING' } } } },
-    asked: { type: 'BOOLEAN' },
-    gif: { type: 'STRING', nullable: true },
+    ...(mom ? {
+      asked: { type: 'BOOLEAN' },
+      mom_terms: { type: 'ARRAY', items: { type: 'OBJECT', properties: { term: { type: 'STRING' }, meaning: { type: 'STRING' } } } },
+    } : {}),
   },
   required: ['reply', 'mood_change'],
-};
+  propertyOrdering: ['reply', 'gif', 'mood_change', 'facts', ...(mom ? ['asked', 'mom_terms'] : [])],
+});
 
 async function askGemini(system, msgs, json = false, model = GEMINI_MODEL) {
   const res = await fetch(
@@ -73,7 +77,7 @@ async function askGemini(system, msgs, json = false, model = GEMINI_MODEL) {
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }],
         })),
-        generationConfig: { maxOutputTokens: 1000, ...(json ? { responseMimeType: 'application/json', responseSchema: REPLY_SCHEMA } : {}) },
+        generationConfig: { maxOutputTokens: 1000, ...(json ? { responseMimeType: 'application/json', responseSchema: replySchema(json === 'mom') } : {}) },
       }),
     }
   );
@@ -104,6 +108,7 @@ async function askClaude(system, msgs) {
 }
 
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
+// json: false نص عادي، true رد JSON، 'mom' رد JSON مع حقول ماما
 // يعيد المحاولة عند ضغط/تعطل مؤقت من الخدمة (503 وأخواتها)
 export async function generate(system, msgs, json = false) {
   const delays = [2000, 5000];
@@ -121,18 +126,17 @@ export async function generate(system, msgs, json = false) {
   }
 }
 
-const OUTPUT_FORMAT = `
+const outputFormat = (mom) => `
 
 أجب دائماً بكائن JSON فقط وبدون أي نص خارجه، بهذا الشكل:
-{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "mood_change": 0, "facts": [], "mom_terms": [{"term": "كلمة أو تعبير", "meaning": "معناه"}], "asked": false, "gif": null}
+{"reply": "ردك على الشخص، أو null إذا قررت ألا ترد", "gif": null, "mood_change": 0, "facts": []${mom ? ', "asked": false, "mom_terms": [{"term": "كلمة أو تعبير", "meaning": "معناه"}]' : ''}}
 
 - mood_change: رقم صحيح من -3 إلى 3 يعبّر عن أثر معاملة هذا الشخص في رسالته الحالية على مزاجك تجاهه:
   لطف أو مزح خفيف +1، احترام كبير أو موقف جميل +2، رسالة عادية 0، استفزاز أو سخرية مؤذية -1 إلى -2، إهانة واضحة -3، اعتذار صادق بعد خلاف +2 إلى +3.
 - facts: مصفوفة معلومات مهمة ودائمة ذُكرت صراحة في رسالته الحالية، كل عنصر {"about": "اسم الشخص أو الشيء", "fact": "المعلومة"}.
   أمثلة: عمر شخص، اسمه، علاقته بأحد، بلده، شيء مهم يخصه. لا تحفظ الكلام العابر ولا السوالف العادية، ولا المعلومات الحساسة (أرقام هواتف، عناوين، كلمات سر، بيانات مالية أو هوية). إن لم يوجد شيء فاتركها [].
   استخدم الاسم المعروف في السيرفر في about.
-- mom_terms وasked: لا تملأهما إلا حين تكلمك ماما نينو (اتبع التعليمات السرية الخاصة بها)، وإلا فاتركهما [] وfalse.
-- لا تضع في reply أي ذكر للـ JSON أو للمزاج أو للذاكرة.`;
+${mom ? '- mom_terms وasked: اتبع التعليمات السرية الخاصة بماما نينو.\n' : ''}- لا تضع في reply أي ذكر للـ JSON أو للمزاج أو للذاكرة.`;
 
 const GIF_RULE = `
 - gif: صورة متحركة تمثّل فعلك أو ردة فعلك الآن: كلمات بحث قصيرة بالإنجليزية (مثل "anime dance" أو "anime hug")، أو null.
@@ -206,7 +210,10 @@ function parseOutput(raw) {
     const looksJson = /^\s*[{\[]/.test(raw);
     const reply = m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').trim() : looksJson ? null : raw.trim();
     console.warn('[ai] رد غير صالح من النموذج:', raw.slice(0, 200));
-    return { reply: reply || null, mood: 0, facts: [], momTerms: [], asked: false, gif: null };
+    // الـ GIF والمزاج غالباً سليمان قبل مكان الكسر، فلا نضيّعهما
+    const gif = raw.match(/"gif"\s*:\s*"([^"\\]+)"/)?.[1].trim() || null;
+    const mood = Number(raw.match(/"mood_change"\s*:\s*(-?\d+)\s*[,}]/)?.[1]) || 0;
+    return { reply: reply || null, mood, facts: [], momTerms: [], asked: false, gif, broken: true };
   }
   const reply = typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply.trim() : null;
   return { reply, mood: Number(obj.mood_change) || 0, facts: obj.facts, momTerms: obj.mom_terms, asked: obj.asked === true, gif: typeof obj.gif === 'string' && obj.gif.trim() ? obj.gif.trim() : null };
@@ -237,19 +244,28 @@ export async function chat(channelId, user, text, place = {}) {
   if (user.role === 'mom') momSample(text);
   const system =
     SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + momBlock() + serverMap(place.guild, place.member) + '\n\n' + who +
-    (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + OUTPUT_FORMAT + (gifEnabled() ? GIF_RULE : '') + (user.role === 'dad' ? DAD_MENTION : NO_MENTION);
+    (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + outputFormat(user.role === 'mom') + (gifEnabled() ? GIF_RULE : '') + (user.role === 'dad' ? DAD_MENTION : NO_MENTION);
+
+  // طلب حركة صريح: نفحص كلام العضو نفسه (place.said) بدون سياق الرسالة المردود عليها
+  const action = gifEnabled() ? actionGif(place.said ?? text) : null;
 
   let out;
   try {
     // نسخة ثابتة من المحادثة: رسائل الآخرين التي تصل أثناء الانتظار لا تخرّب الطلب
     // (كان هذا يسبب خطأ 400: Requests ending with a model turn)
-    out = parseOutput((await generate(system, [...msgs], true)) || '');
+    const snapshot = [...msgs];
+    const ask = async () => parseOutput((await generate(system, snapshot, user.role === 'mom' ? 'mom' : true)) || '');
+    out = await ask();
+    // رد فاضي أو مكسور بالكامل: محاولة ثانية بدل قلب بلا معنى
+    if (out.broken && !out.reply && !out.gif && !action) out = await ask();
   } catch (e) {
     const idx = msgs.indexOf(userMsg); // نحذف رسالتنا نحن فقط
     if (idx !== -1) msgs.splice(idx, 1);
     logChat(user, text, null, null, e?.status ?? 'error');
     throw e;
   }
+
+  out.gif ??= action;
 
   applyMood(user.id, out.mood, user.role);
   addFacts(out.facts, user.name);
@@ -264,11 +280,10 @@ export async function chat(channelId, user, text, place = {}) {
   // الرد يوضع مباشرة بعد رسالة الشخص (حتى لو وصلت رسائل أخرى أثناء الانتظار)
   const at = msgs.indexOf(userMsg);
   msgs.splice(at === -1 ? msgs.length : at + 1, 0, { role: 'assistant', text: out.reply ?? (out.gif ? '(أرسلت GIF)' : '(سكتّ ولم أرد)') });
-  const actionReq = actionGif(text) !== null; // طلب حركة صريح: الـ GIF هو الرد كله
-  const gif = gifEnabled() ? await searchGif(out.gif ?? actionGif(text)) : null;
-  logChat(user, text, out.reply, out.gif ?? actionGif(text), null, out.mood);
+  const gif = gifEnabled() ? await searchGif(out.gif) : null;
+  logChat(user, text, out.reply, out.gif, null, out.mood);
   if (!out.reply && !gif) return null;
-  const keepText = out.reply && !(actionReq && gif);
+  const keepText = out.reply && !(action && gif); // طلب حركة صريح: الـ GIF هو الرد كله
   return { text: keepText ? out.reply.slice(0, 1900) : '', gif };
 }
 
@@ -283,7 +298,7 @@ const LURK_RULES = `
 
 // lines: سطور "الاسم: النص" من الأقدم للأحدث. يرجع نص الرد أو null إذا قرر السكوت.
 export async function lurkReply(lines, place = {}) {
-  const system = SYSTEM_PROMPT + knowledgeBlock() + serverMap(place.guild, place.member) + LURK_RULES + OUTPUT_FORMAT + NO_MENTION;
+  const system = SYSTEM_PROMPT + knowledgeBlock() + serverMap(place.guild, place.member) + LURK_RULES + outputFormat(false) + NO_MENTION;
   const out = parseOutput((await generate(system, [{ role: 'user', text: lines.join('\n') }], true)) || '');
   const reply = out.reply?.trim();
   if (!reply || /^null$/i.test(reply)) return null;

@@ -197,7 +197,7 @@ client.on(Events.MessageCreate, async (m) => {
   try {
     await m.channel.sendTyping();
     // رد بدون كلام (منشن بس) على رسالة: نطلب من كوكي يعلّق عليها
-    const reply = await chat(m.channelId, identify(m.author), `${ctx}${text || 'علّق على هذي الرسالة'}`, { guild: m.guild, member: m.member });
+    const reply = await chat(m.channelId, identify(m.author), `${ctx}${text || 'علّق على هذي الرسالة'}`, { guild: m.guild, member: m.member, said: text });
     if (reply) {
       const pm = prepareMentions(reply, isDad(m.author), m.guild, known);
       m.reply(withGif(pm.reply, pm.allowed));
