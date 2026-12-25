@@ -72,10 +72,16 @@ export function addFacts(list, by) {
   return added;
 }
 
+// يورامي جدته وليست جده: معلومة قديمة خاطئة حفظها من السوالف، فلا نعرضها على النموذج
+const wrongGrandpa = (f) => {
+  const t = `${f.about} ${f.fact}`;
+  return /yurami|يورامي/i.test(t) && /(^|[\s:،,.])(ال)?جد(ي|ك|ه|و)?(?=$|[\s:،,.!؟])/.test(t);
+};
+
 export function factsBlock() {
   if (!db.facts.length) return '';
   let text = '';
-  for (const f of db.facts) text += `- عن ${f.about}: ${f.fact}\n`;
+  for (const f of db.facts) if (!wrongGrandpa(f)) text += `- عن ${f.about}: ${f.fact}\n`;
   if (text.length > FACTS_CHARS) text = text.slice(-FACTS_CHARS);
   return (
     '\n\nأشياء تتذكرها عن الناس والسيرفر (الأحدث في الأسفل وهو الأصح عند التعارض). ' +

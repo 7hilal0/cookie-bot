@@ -26,10 +26,12 @@ const MOM_USERNAMES = new Set(['nino_aroi3a']);
 // عمته رورو: أسماء حسابها تُوضع في متغير AUNT_USERNAMES (مفصولة بفاصلة)
 // أخوه الكبير قوست
 const BROTHER_USERNAMES = new Set(['xbghost1']);
+// جدته يورامي
+const GRANDMA_USERNAMES = new Set(['yurami_version2']);
 const AUNT_USERNAMES = new Set((process.env.AUNT_USERNAMES ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 const identify = (u) => {
-  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : AUNT_USERNAMES.has(u.username) ? 'aunt' : BROTHER_USERNAMES.has(u.username) ? 'brother' : 'user';
-  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : role === 'aunt' ? 'عمتي رورو' : role === 'brother' ? 'أخوي الكبير قوست' : u.displayName;
+  const role = DAD_USERNAMES.has(u.username) ? 'dad' : MOM_USERNAMES.has(u.username) ? 'mom' : AUNT_USERNAMES.has(u.username) ? 'aunt' : BROTHER_USERNAMES.has(u.username) ? 'brother' : GRANDMA_USERNAMES.has(u.username) ? 'grandma' : 'user';
+  const name = role === 'dad' ? 'بابا هلال' : role === 'mom' ? 'ماما نينو' : role === 'aunt' ? 'عمتي رورو' : role === 'brother' ? 'أخوي الكبير قوست' : role === 'grandma' ? 'جدتي يورامي' : u.displayName;
   return { id: u.id, username: u.username, name, role };
 };
 
