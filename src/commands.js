@@ -31,9 +31,12 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('نهب').setDescription('انهب كوكز شخص 🥷 (50% تنجح، و50% كوكي يقبض عليك ويخصم منك)').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اللي تبي تنهبه').setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('لفل').setDescription('اعرض لفلك أو لفل شخص ⭐').setDMPermission(false)
+    .addUserOption((o) => o.setName('الشخص').setDescription('اختياري: شخص ثاني').setRequired(false)),
   new SlashCommandBuilder().setName('راتب').setDescription('استلم راتبك اليومي من الكوكز 🍪').setDMPermission(false),
   new SlashCommandBuilder().setName('متجر').setDescription('حقيبتك وزر دخول متجر الأدوات 🛒').setDMPermission(false),
-  new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب').setDMPermission(false),
+  new SlashCommandBuilder().setName('توب').setDescription('الأغنياء وأبطال الألعاب واللفلات').setDMPermission(false),
   // ===== أوامر الإدارة (لصاحب رتبة الإدارة العليا / الأدمن) =====
   new SlashCommandBuilder()
     .setName('ادارة').setDescription('🛡️ أوامر الإدارة (لرتبة الإدارة العليا)').setDMPermission(false)
@@ -42,6 +45,10 @@ export const commands = [
         .addUserOption((o) => o.setName('الشخص').setDescription('الشخص').setRequired(true))
         .addIntegerOption((o) => o.setName('المبلغ').setDescription('موجب للإعطاء وسالب للسحب').setRequired(false))
         .addIntegerOption((o) => o.setName('انتصارات').setDescription('عدد الانتصارات للإضافة').setRequired(false))
+    )
+    .addSubcommand((c) =>
+      c.setName('روم_اللفلات').setDescription('حدد الروم اللي تنزل فيه رسائل الترقية')
+        .addChannelOption((o) => o.setName('الروم').setDescription('اتركه فاضي عشان ترجع لنفس روم العضو').addChannelTypes(ChannelType.GuildText).setRequired(false))
     )
     .addSubcommand((c) =>
       c.setName('اضافة_منتج').setDescription('أضف منتجاً للمتجر')

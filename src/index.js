@@ -5,7 +5,7 @@ import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { handleVoiceCommand, restoreVoice } from './voice.js';
 import { setupCsEmoji } from './cs-emoji.js';
 import { gifEnabled, searchGif } from './gif.js';
-import { handleEconomyInteraction } from './economy.js';
+import { handleEconomyInteraction, handleXp } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
 import { startWeb } from './web.js';
@@ -143,6 +143,7 @@ client.on(Events.GuildMemberAdd, handleMemberAdd);
 // الرد عند المنشن
 client.on(Events.MessageCreate, async (m) => {
   if (m.author.bot) return;
+  handleXp(m).catch((e) => console.warn('[xp]', e?.message ?? e));
 
   // وضع التعلم: رسائل بابا في القناة تُعتبر إجابات
   const key = `${m.channelId}:${m.author.id}`;

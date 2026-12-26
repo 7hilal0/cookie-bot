@@ -8,6 +8,7 @@ import { isBotAdmin } from './perms.js';
 import { csEmoji } from './cs-emoji.js';
 import { renderTop, renderBalance } from './toppic.js';
 import { shopUrl } from './arcade-auth.js';
+import { gainXp, levelInfo } from './levels.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -35,6 +36,26 @@ export const getStats = (gid, uid) => {
   const u = db.guilds[gid]?.users?.[uid];
   return { coins: u?.coins ?? 0, wins: u?.wins ?? 0 };
 };
+
+// ===== اللفلات ⭐ =====
+export async function handleXp(m) {
+  if (!m.guild || m.author.bot || (m.type !== 0 && m.type !== 19)) return;
+  if (m.content.trim().length < 2 && !m.attachments.size && !m.stickers.size) return;
+  const r = gainXp(U(G(m.guild.id), m.author.id));
+  if (!r) return;
+  save();
+  if (!r.up) return;
+  // روم الإعلانات اللي حددته الإدارة، وإلا نفس روم الرسالة
+  const id = G(m.guild.id).levelChannel;
+  const room = id ? (m.guild.channels.cache.get(id) ?? (await m.guild.channels.fetch(id).catch(() => null))) : null;
+  const msg = {
+    content: `🎉 مبروك <@${m.author.id}>! وصلت **لفل ${r.level}** ⭐ وكسبت **${fmt(r.reward)}**`,
+    allowedMentions: { users: [m.author.id], repliedUser: false },
+  };
+  const sent = room ? await room.send(msg).catch((e) => console.warn('[xp] room:', e?.message)) : null;
+  if (!sent) await m.reply(msg).catch(() => {});
+  await announce(sent ? room : m.channel, await syncTop(m.guild));
+}
 
 // ===== مراهنات الشطرنج (ضمان مؤقت) =====
 // الرهان يُسحب من الطرفين لحظة بدء اللعبة ويبقى محفوظاً هنا حتى النهاية.
@@ -311,9 +332,13 @@ async function nameOf(guild, id) {
   return m?.displayName ?? `<@${id}>`;
 }
 
+// توب اللفلات: عرض بس، بدون رتبة تنتقل
+const LEVEL_TOP = { val: (u) => u.xp ?? 0 };
+
 async function topMessage(guild, kind) {
   const g = G(guild.id);
-  const t = TOP[kind];
+  const isLevel = kind === 'level';
+  const t = isLevel ? LEVEL_TOP : TOP[kind];
   const rows = Object.entries(g.users)
     .map(([id, u]) => [id, t.val(u)])
     .filter(([, v]) => v > 0)
@@ -322,16 +347,18 @@ async function topMessage(guild, kind) {
   const data = await Promise.all(
     rows.map(async ([id, v]) => {
       const m = guild.members.cache.get(id) ?? (await guild.members.fetch(id).catch(() => null));
-      return { name: m?.displayName ?? 'مجهول', avatarUrl: (m?.displayAvatarURL?.({ extension: 'png', size: 128 })) ?? null, value: v };
+      return { name: (m?.displayName ?? 'مجهول') + (isLevel ? ` • لفل ${levelInfo(v).level}` : ''), avatarUrl: (m?.displayAvatarURL?.({ extension: 'png', size: 128 })) ?? null, value: v };
     })
   );
   const png = await renderTop({
-    title: kind === 'rich' ? 'توب الأغنياء' : 'توب الأبطال',
-    subtitle: kind === 'rich' ? 'أغنى أعضاء السيرفر' : 'أكثر الأعضاء فوزاً في الألعاب',
-    unit: kind === 'rich' ? CUR_SHORT : 'فوز',
+    title: isLevel ? 'توب اللفلات' : kind === 'rich' ? 'توب الأغنياء' : 'توب الأبطال',
+    subtitle: isLevel ? 'أكثر الأعضاء تفاعلاً' : kind === 'rich' ? 'أغنى أعضاء السيرفر' : 'أكثر الأعضاء فوزاً في الألعاب',
+    unit: isLevel ? 'XP' : kind === 'rich' ? CUR_SHORT : 'فوز',
     rows: data,
   });
-  const text = g.top[kind].failed
+  const text = isLevel
+    ? 'اكتب /لفل عشان تشوف لفلك ⭐'
+    : g.top[kind].failed
     ? '⚠️ ما قدرت أعطي الرتبة: أعطني صلاحية Manage Roles وارفع رتبتي فوقها'
     : `صاحب الرتبة ${t.label} ينتقل لمن يتفوق عليه`;
   return { content: text, embeds: [], files: [{ attachment: png, name: 'top.png' }], attachments: [] };
@@ -340,7 +367,8 @@ async function topMessage(guild, kind) {
 const topRow = (active) =>
   new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('eco_top:rich').setLabel('الأغنياء').setEmoji('👑').setStyle(active === 'rich' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('eco_top:gamer').setLabel('أبطال الألعاب').setEmoji('🏆').setStyle(active === 'gamer' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('eco_top:gamer').setLabel('أبطال الألعاب').setEmoji('🏆').setStyle(active === 'gamer' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('eco_top:level').setLabel('اللفلات').setEmoji('⭐').setStyle(active === 'level' ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
 
 function shopView(guild) {
@@ -430,7 +458,7 @@ export async function handleEconomyInteraction(i) {
   try {
     // ===== أوامر =====
     if (i.isChatInputCommand()) {
-      const names = ['رصيد', 'راتب', 'نهب', 'متجر', 'توب', 'ادارة'];
+      const names = ['لفل', 'رصيد', 'راتب', 'نهب', 'متجر', 'توب', 'ادارة'];
       if (!names.includes(i.commandName)) return false;
       // أوامر الإدارة كلها تحت /ادارة (أوامر فرعية)
       const cmd = i.commandName === 'ادارة' ? i.options.getSubcommand() : i.commandName;
@@ -453,6 +481,22 @@ export async function handleEconomyInteraction(i) {
           coins: u.coins, wins: u.wins, rank, winRank, items: owned,
         });
         return void (await i.editReply({ files: [{ attachment: png, name: 'balance.png' }] }));
+      }
+
+      if (cmd === 'لفل') {
+        const target = i.options.getUser('الشخص') ?? i.user;
+        if (target.bot) return void (await i.reply(eph('البوتات ما لها لفل 🤖')));
+        const u = g.users[target.id];
+        const xp = u?.xp ?? 0;
+        const { level, into, need } = levelInfo(xp);
+        const rank = xp ? `#${Object.values(g.users).filter((x) => (x.xp ?? 0) > xp).length + 1}` : '—';
+        const filled = Math.floor((into / need) * 12);
+        const e = new EmbedBuilder().setColor(0x0a84ff)
+          .setTitle(`⭐ لفل ${level}`)
+          .setDescription(`<@${target.id}>\n${'🟦'.repeat(filled)}${'⬛'.repeat(12 - filled)}\n**${into} / ${need}** XP للفل ${level + 1}`)
+          .setThumbnail(target.displayAvatarURL({ extension: 'png', size: 256 }))
+          .setFooter({ text: `ترتيبك باللفلات: ${rank} • مجموع XP: ${xp}` });
+        return void (await i.reply({ embeds: [e], allowedMentions: { parse: [] } }));
       }
 
       if (cmd === 'راتب') {
@@ -488,6 +532,18 @@ export async function handleEconomyInteraction(i) {
         save();
         await i.reply({ content: `تم ✅ رصيد <@${target.id}> الآن: ${fmt(u.coins)} | 🏆 ${u.wins}`, allowedMentions: { parse: [] } });
         return void (await announce(i.channel, await syncTop(i.guild)));
+      }
+
+      if (cmd === 'روم_اللفلات') {
+        const room = i.options.getChannel('الروم');
+        if (room) {
+          const me = i.guild.members.me ?? (await i.guild.members.fetchMe());
+          if (!room.permissionsFor(me)?.has(['ViewChannel', 'SendMessages']))
+            return void (await i.reply(eph(`ما أقدر أكتب في <#${room.id}>، أعطني صلاحية أشوف الروم وأرسل فيه 🔒`)));
+        }
+        g.levelChannel = room?.id ?? null;
+        save();
+        return void (await i.reply(eph(room ? `تم ✅ رسائل اللفلات بتنزل في <#${room.id}>` : 'تم ✅ رسائل اللفلات بتنزل في نفس الروم اللي يكتب فيه العضو')));
       }
 
       if (cmd === 'اضافة_منتج') {
