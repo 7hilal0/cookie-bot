@@ -15,6 +15,7 @@ import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
+import { handleShortcut } from './shortcuts.js';
 import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
@@ -144,6 +145,8 @@ client.on(Events.GuildMemberAdd, handleMemberAdd);
 client.on(Events.MessageCreate, async (m) => {
   if (m.author.bot) return;
   handleXp(m).catch((e) => console.warn('[xp]', e?.message ?? e));
+  // اختصارات الألعاب بالنجمة (*نرد ...)
+  if (await handleShortcut(m, handleGamesInteraction).catch((e) => { console.warn('[shortcut]', e?.message ?? e); return true; })) return;
 
   // وضع التعلم: رسائل بابا في القناة تُعتبر إجابات
   const key = `${m.channelId}:${m.author.id}`;

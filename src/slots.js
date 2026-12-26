@@ -123,6 +123,11 @@ export async function handleSlots(i, done) {
     if (bet === null) return void (await i.reply(eph('اكتب رقم صحيح للرهان، مثلاً 500 🍒')));
     return void (await runSpin(i, bet, c === 'r' && i.isFromMessage?.() ? 'update' : 'reply', done));
   }
+  // اختصار *فوكه: الرهان مكتوب مع الأمر
+  if (kind === 'gm_slotbet') {
+    const bet = c === 'all' ? Math.min(getStats(i.guild.id, owner).coins, MAX_BET) : Number(c);
+    return void (await runSpin(i, bet, 'reply', done));
+  }
   const prev = Number(c);
   if (!(prev > 0)) return void (await i.reply(eph('رهان غير صالح')));
   return void (await runSpin(i, kind === 'gm_slotx2' ? prev * 2 : prev, 'update', done));
