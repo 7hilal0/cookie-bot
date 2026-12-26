@@ -446,7 +446,7 @@ async function robCommand(i, g) {
   } else {
     const fine = Math.min(robAmount(thief.coins), thief.coins);
     thief.coins -= fine;
-    text = `🚨👮 كوكي قبض على <@${i.user.id}> وهو يحاول ينهب <@${target.id}>!\nانخصم منك غرامة **${fmt(fine)}**\nرصيدك الآن: ${fmt(thief.coins)}`;
+    text = `🚨👮‍♀️ كوكي قبضت على <@${i.user.id}> وهو يحاول ينهب <@${target.id}>!\nانخصم منك غرامة **${fmt(fine)}**\nرصيدك الآن: ${fmt(thief.coins)}`;
   }
   save();
   await i.editReply({ content: text, allowedMentions: { users: [target.id] } }).catch(() => {});

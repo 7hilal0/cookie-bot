@@ -12,7 +12,7 @@ export const commands = [
     .setDescription('امسح ذاكرة المحادثة في هذه القناة'),
   new SlashCommandBuilder()
     .setName('تعلم')
-    .setDescription('كوكي يسألك أسئلة عن نفسه ويتعلم من إجاباتك (لبابا فقط)'),
+    .setDescription('كوكي تسألك أسئلة عن نفسها وتتعلم من إجاباتك (لبابا فقط)'),
   new SlashCommandBuilder()
     .setName('همس')
     .setDescription('افتح واجهة الهمس: رسالة مقفلة لا يفتحها إلا الشخص الذي تختاره')
@@ -29,7 +29,7 @@ export const commands = [
     .setName('رصيد').setDescription('اعرض رصيدك أو رصيد شخص').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اختياري: شخص ثاني').setRequired(false)),
   new SlashCommandBuilder()
-    .setName('نهب').setDescription('انهب كوكز شخص 🥷 (50% تنجح، و50% كوكي يقبض عليك ويخصم منك)').setDMPermission(false)
+    .setName('نهب').setDescription('انهب كوكز شخص 🥷 (50% تنجح، و50% كوكي تقبض عليك وتخصم منك)').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اللي تبي تنهبه').setRequired(true)),
   new SlashCommandBuilder()
     .setName('لفل').setDescription('اعرض لفلك أو لفل شخص ⭐').setDMPermission(false)

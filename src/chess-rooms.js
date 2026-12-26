@@ -282,7 +282,7 @@ export async function handleApi(req, res, ctx = {}) {
   if (action === 'move') {
     if (room.result) return json(res, 409, { error: 'انتهت اللعبة' });
     if (!room.seats.w || !room.seats.b) return json(res, 409, { error: 'بانتظار الخصم' });
-    if (room.thinking) return json(res, 409, { error: 'كوكي يفكر…' });
+    if (room.thinking) return json(res, 409, { error: 'كوكي تفكر…' });
     if (room.state.turn !== role) return json(res, 409, { error: 'مو دورك' });
     const from = Number(b.from), to = Number(b.to), promo = b.promo ? Number(b.promo) : undefined;
     const m = C.legal(room.state).find((x) => x.from === from && x.to === to && (x.promo ?? undefined) === promo);
@@ -296,7 +296,7 @@ export async function handleApi(req, res, ctx = {}) {
   if (action === 'undo') {
     if (!room.bot) return json(res, 400, { error: 'التراجع بس ضد كوكي' });
     if (room.result) return json(res, 409, { error: 'انتهت اللعبة' });
-    if (room.thinking) return json(res, 409, { error: 'كوكي يفكر…' });
+    if (room.thinking) return json(res, 409, { error: 'كوكي تفكر…' });
     if (!room.hist.length) return json(res, 409, { error: 'ما فيه شي تتراجع عنه' });
     let h = room.hist.pop();
     if (h.state.turn !== role && room.hist.length) h = room.hist.pop();

@@ -1,6 +1,6 @@
 // حساب اللفلات (بدون أي استيراد، عشان نقدر نختبره لحاله)
 export const XP_GAP = 60_000; // رسالة وحدة تنحسب كل دقيقة (ضد السبام)
-export const LEVEL_CS = 100; // جائزة الترقية = رقم اللفل × 100 Cs
+export const LEVEL_CS = 25; // جائزة كل ترقية، ثابتة
 
 // الـXP المطلوب للانتقال من لفل L إلى اللي بعده
 export const xpNeeded = (L) => 5 * L * L + 50 * L + 100;
@@ -20,7 +20,7 @@ export function gainXp(u, now = Date.now(), rand = Math.random) {
   u.xpAt = now;
   const level = levelInfo(u.xp).level;
   let reward = 0;
-  for (let l = before + 1; l <= level; l++) reward += l * LEVEL_CS;
+  for (let l = before + 1; l <= level; l++) reward += LEVEL_CS;
   u.coins += reward;
   return { level, up: level > before, reward };
 }

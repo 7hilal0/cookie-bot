@@ -498,7 +498,7 @@
       return;
     }
     if (r) { el.textContent = 'تعادل 🤝'; return; }
-    if (snap.thinking) { el.textContent = 'كوكي يفكر… 🤔'; return; }
+    if (snap.thinking) { el.textContent = 'كوكي تفكر… 🤔'; return; }
     const chk = C.inCheck(state, state.turn) ? ' — كش! ⚠️' : '';
     el.textContent = (role === 0 ? 'دور ' + who(state.turn) : state.turn === role ? 'دورك' : snap.bot ? 'دور كوكي' : 'دور خصمك') + chk;
   }

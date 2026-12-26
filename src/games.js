@@ -590,7 +590,7 @@ async function startQuiz(i, ch, mode) {
   };
   games.set(id, g);
   quizRuns.set(runKey, id);
-  g.msg = await ch.send({ content: '🧠 كوكي يحضّر لك سؤال… 🤖', embeds: [g.embed], allowedMentions: { parse: [] } });
+  g.msg = await ch.send({ content: '🧠 كوكي تحضّر لك سؤال… 🤖', embeds: [g.embed], allowedMentions: { parse: [] } });
   askNext(g).catch((e) => { console.error('[quiz]', e); endQuiz(g, 'صار خطأ 😅'); });
   return null;
 }
@@ -1132,7 +1132,7 @@ export async function handleGamesInteraction(i) {
       clearTimeout(g.waitTimer);
       if (kind === 'gm_qstop') return void (await endQuiz(g, '🏁 وقّفت الجولة', null));
       g.level = Math.min(MAX_LEVEL, g.level + 1);
-      await quizEdit(g, { content: `${quizHead(g)}\n🧠 كوكي يحضّر سؤال أصعب… 🤖`, components: [], allowedMentions: { parse: [] } });
+      await quizEdit(g, { content: `${quizHead(g)}\n🧠 كوكي تحضّر سؤال أصعب… 🤖`, components: [], allowedMentions: { parse: [] } });
       askNext(g).catch(() => endQuiz(g, 'صار خطأ 😅'));
       return true;
     }
