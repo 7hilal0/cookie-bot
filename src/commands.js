@@ -29,7 +29,7 @@ export const commands = [
     .setName('رصيد').setDescription('اعرض رصيدك أو رصيد شخص').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اختياري: شخص ثاني').setRequired(false)),
   new SlashCommandBuilder()
-    .setName('نهب').setDescription('انهب كوكز شخص 🥷 (50% تنجح، و50% كوكي تقبض عليك وتخصم منك)').setDMPermission(false)
+    .setName('نهب').setDescription('انهب كوكز شخص 🥷 (ممكن ضربة كبيرة، وممكن كوكي تقبض عليك!)').setDMPermission(false)
     .addUserOption((o) => o.setName('الشخص').setDescription('اللي تبي تنهبه').setRequired(true)),
   new SlashCommandBuilder()
     .setName('لفل').setDescription('اعرض لفلك أو لفل شخص ⭐').setDMPermission(false)

@@ -411,16 +411,16 @@ function bagView(i) {
   return { embeds: [e], components: rows, flags: MessageFlags.Ephemeral };
 }
 
-// ===== /نهب 🥷: نصفها تنجح ونصفها كوكي يقبض عليك =====
+// ===== /نهب 🥷: عشوائي: ضربة عادية أو كبيرة أو ضربة العمر، أو غرامة =====
 const ROB_MIN_COINS = 100; // أقل رصيد للناهب والمنهوب
 const ROB_COOLDOWN = 5 * 60_000; // كل ناهب ينهب مرة كل 5 دقايق
 const ROB_PROTECT = 10 * 60_000; // اللي اننهب ما ينهب ثاني خلال 10 دقايق
-const ROB_PCT = [0.05, 0.15]; // المبلغ من 5% إلى 15% من الرصيد
-const ROB_LIMITS = [20, 500]; // وأقل شي 20 وأكثر شي 500
-const robAmount = (coins) => {
-  const pct = ROB_PCT[0] + Math.random() * (ROB_PCT[1] - ROB_PCT[0]);
-  return Math.max(ROB_LIMITS[0], Math.min(ROB_LIMITS[1], Math.round(coins * pct)));
-};
+// [احتمال من 100, أقل نسبة, أعلى نسبة, عنوان]
+const ROB_WINS = [[35, 0.05, 0.20, '🥷💰 سرقة خفيفة'], [15, 0.20, 0.40, '💎 ضربة كبيرة'], [5, 0.40, 0.70, '🏦 ضربة العمر']];
+const ROB_FINE = [0.05, 0.35]; // غرامة المسكة (الباقي 45%)
+const ROB_MAX = 5000, ROB_MAX_FINE = 2500, ROB_LEAST = 20;
+const between = (coins, lo, hi, max) =>
+  Math.min(coins, Math.max(ROB_LEAST, Math.min(max, Math.round(coins * (lo + Math.random() * (hi - lo))))));
 const inSecs = (ms) => `<t:${Math.ceil((Date.now() + ms) / 1000)}:R>`;
 async function robCommand(i, g) {
   const target = i.options.getUser('الشخص', true);
@@ -437,14 +437,15 @@ async function robCommand(i, g) {
   save();
   await i.reply({ content: `🥷 <@${i.user.id}> يتسلل ناحية <@${target.id}>… 🌙`, allowedMentions: { users: [target.id] } });
   await new Promise((r) => setTimeout(r, 1800));
-  const win = Math.random() < 0.5; // 50 / 50
+  let roll = Math.random() * 100;
+  const hit = ROB_WINS.find(([chance]) => (roll -= chance) < 0);
   let text;
-  if (win) {
-    const amt = Math.min(robAmount(victim.coins), victim.coins);
+  if (hit) {
+    const amt = between(victim.coins, hit[1], hit[2], ROB_MAX);
     victim.coins -= amt; thief.coins += amt; victim.robbedAt = Date.now();
-    text = `🥷💰 <@${i.user.id}> نهب <@${target.id}> وهرب بـ **${fmt(amt)}**!\nرصيدك الآن: ${fmt(thief.coins)}`;
+    text = `**${hit[3]}!**\n<@${i.user.id}> نهب <@${target.id}> وهرب بـ **${fmt(amt)}**!\nرصيدك الآن: ${fmt(thief.coins)}`;
   } else {
-    const fine = Math.min(robAmount(thief.coins), thief.coins);
+    const fine = between(thief.coins, ROB_FINE[0], ROB_FINE[1], ROB_MAX_FINE);
     thief.coins -= fine;
     text = `🚨👮‍♀️ كوكي قبضت على <@${i.user.id}> وهو يحاول ينهب <@${target.id}>!\nانخصم منك غرامة **${fmt(fine)}**\nرصيدك الآن: ${fmt(thief.coins)}`;
   }
