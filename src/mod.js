@@ -184,6 +184,19 @@ async function settings(i) {
     return i.reply(eph('هذا لمالك السيرفر أو صاحب Administrator فقط 🔒'));
   const g = conf(i.guild.id);
   const sub = i.options.getSubcommand();
+  if (sub === 'انشاء_رتبة') {
+    const name = 'ادمن احمر';
+    let role = i.guild.roles.cache.find((r) => r.name === name);
+    if (!role) {
+      if (!i.guild.members.me.permissions.has(P.ManageRoles)) return i.reply(eph('أعطني صلاحية **Manage Roles** أول 🔒'));
+      // بدون صلاحيات ديسكورد: قوتها من أوامر كوكي بس
+      role = await i.guild.roles.create({ name, color: 0xed4245, permissions: [], reason: `رتبة إشراف كوكي: ${i.user.username}` });
+    }
+    if (!g.roles.includes(role.id)) g.roles.push(role.id);
+    save();
+    await logAction(i.guild, { actorId: i.user.id, title: '🛡️ رتب الإشراف', detail: `أضاف <@&${role.id}>` });
+    return i.reply(eph(`تم ✅ <@&${role.id}> جاهزة، أعطها للمشرفين من إعدادات السيرفر`));
+  }
   if (sub === 'رتبة_ادمن') {
     const role = i.options.getRole('الرتبة');
     const remove = i.options.getBoolean('حذف') === true;

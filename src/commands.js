@@ -64,6 +64,7 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('اشراف').setDescription('🛡️ إعدادات الإشراف').setDMPermission(false)
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand((c) => c.setName('انشاء_رتبة').setDescription('كوكي تسوي رتبة «ادمن احمر» وتربطها بأوامر الإشراف'))
     .addSubcommand((c) =>
       c.setName('رتبة_ادمن').setDescription('أضف أو شيل رتبة تقدر تستخدم أوامر الإشراف')
         .addRoleOption((o) => o.setName('الرتبة').setDescription('الرتبة').setRequired(true))
