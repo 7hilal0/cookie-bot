@@ -48,7 +48,8 @@ export const commands = [
     )
     .addSubcommand((c) =>
       c.setName('روم_اللفلات').setDescription('حدد الروم اللي تنزل فيه رسائل الترقية')
-        .addChannelOption((o) => o.setName('الروم').setDescription('اتركه فاضي عشان ترجع لنفس روم العضو').addChannelTypes(ChannelType.GuildText).setRequired(false))
+        .addChannelOption((o) => o.setName('الروم').setDescription('الافتراضي: هذا الروم').addChannelTypes(ChannelType.GuildText).setRequired(false))
+        .addBooleanOption((o) => o.setName('الغاء').setDescription('رجّع الرسائل لنفس روم العضو').setRequired(false))
     )
     .addSubcommand((c) =>
       c.setName('اضافة_منتج').setDescription('أضف منتجاً للمتجر')

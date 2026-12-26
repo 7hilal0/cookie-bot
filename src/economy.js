@@ -535,7 +535,9 @@ export async function handleEconomyInteraction(i) {
       }
 
       if (cmd === 'روم_اللفلات') {
-        const room = i.options.getChannel('الروم');
+        // بدون اختيار: الروم اللي انكتب فيه الأمر
+        const off = i.options.getBoolean('الغاء') ?? false;
+        const room = off ? null : (i.options.getChannel('الروم') ?? i.channel);
         if (room) {
           const me = i.guild.members.me ?? (await i.guild.members.fetchMe());
           if (!room.permissionsFor(me)?.has(['ViewChannel', 'SendMessages']))
