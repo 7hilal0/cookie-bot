@@ -16,6 +16,7 @@ import { handleModeration } from './moderation.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
+import { voiceTrigger, canVoice, speakable, sendVoiceReply } from './voicemsg.js';
 import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
@@ -174,6 +175,10 @@ client.on(Events.MessageCreate, async (m) => {
     }
   }
 
+  // رسالة تنتهي بحرف V: كوكي ترد بفويس
+  const said = m.guild ? voiceTrigger(m.content) : null;
+  if (said) return voiceAnswer(m, said).catch((e) => console.warn('[voicemsg]', e?.message ?? e));
+
   // كتابة كلمة "همس" وحدها تفتح واجهة الهمس
   if (m.content.trim() === 'همس') return sendWhisperInterface(m).catch((e) => console.error(e));
 
@@ -214,6 +219,27 @@ client.on(Events.MessageCreate, async (m) => {
     m.reply(friendlyError(err));
   }
 });
+
+async function voiceAnswer(m, said) {
+  if (!canVoice(m.author.id) || rateLimited(m.author.id)) return m.react('⏳').catch(() => {});
+  await m.channel.sendTyping().catch(() => {});
+  const text = said.replace(new RegExp(`<@!?${client.user.id}>`, 'g'), '').trim() || 'هلا';
+  let reply;
+  try {
+    reply = await chat(m.channelId, identify(m.author), text, { guild: m.guild, member: m.member, said: text });
+  } catch (e) {
+    console.error(e);
+    return m.reply(friendlyError(e));
+  }
+  const spoken = speakable(reply?.text);
+  if (!spoken) return m.react('😒').catch(() => {});
+  try {
+    await sendVoiceReply(m, spoken);
+  } catch (e) {
+    console.error('[voicemsg]', e?.message ?? e); // ما قدرنا نسوي الصوت: نرد كتابة
+    await m.reply({ content: reply.text, allowedMentions: { parse: [], repliedUser: false } });
+  }
+}
 
 // الرد مع GIF (إن وُجد) كصورة متحركة داخل إطار صغير
 function withGif({ text, gif }, allowedMentions) {
