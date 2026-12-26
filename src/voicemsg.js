@@ -30,7 +30,35 @@ export const speakable = (text) => String(text ?? '')
   .replace(/[\p{Extended_Pictographic}\uFE0F\u200D*_~`|>]/gu, '')
   .replace(/\s+/g, ' ').trim().slice(0, 400);
 
+// Azure Speech الرسمي: يشتغل إذا انحطّ AZURE_SPEECH_KEY و AZURE_SPEECH_REGION
+async function azureTts(text) {
+  const voice = process.env.AZURE_SPEECH_VOICE || 'ar-DZ-AminaNeural';
+  const xml = text.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const res = await fetch(`https://${process.env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: 'POST',
+    headers: {
+      'Ocp-Apim-Subscription-Key': process.env.AZURE_SPEECH_KEY,
+      'Content-Type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'raw-24khz-16bit-mono-pcm',
+      'User-Agent': 'cookie-bot',
+    },
+    body: `<speak version="1.0" xml:lang="ar-SA"><voice name="${voice}">${xml}</voice></speak>`,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Azure TTS: ${res.status}`);
+  const pcm = Buffer.from(await res.arrayBuffer());
+  if (!pcm.length) throw new Error('Azure TTS: ما رجع صوت');
+  return { pcm, rate: 24000 };
+}
+
 async function tts(text) {
+  if (process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION) {
+    try {
+      return await azureTts(text);
+    } catch (e) {
+      console.warn('[voicemsg]', e?.message ?? e); // نرجع لقوقل
+    }
+  }
   let error;
   for (const model of MODELS) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -80,10 +108,13 @@ export function waveform(pcm) {
   return out.toString('base64');
 }
 
-// يرسل الكلام كرسالة صوتية ردّاً على m
-export async function sendVoiceReply(m, text) {
+// يحول الكلام لصوت (مرة وحدة، ويصلح للروم الصوتي أو للرسالة الصوتية)
+export async function synth(text) {
   const { pcm, rate } = await tts(text);
-  const data = await toOgg(pcm, rate);
+  return { pcm, rate, ogg: await toOgg(pcm, rate) };
+}
+// يرسل الكلام كرسالة صوتية ردّاً على m
+export async function sendVoiceReply(m, { pcm, rate, ogg: data }) {
   await m.client.rest.post(`/channels/${m.channelId}/messages`, {
     body: {
       flags: 8192, // IS_VOICE_MESSAGE

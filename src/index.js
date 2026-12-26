@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, Partials, EmbedBuilder } from 'discord.js';
 import { commands } from './commands.js';
 import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
-import { handleVoiceCommand, restoreVoice } from './voice.js';
+import { handleVoiceCommand, restoreVoice, speakInVoice } from './voice.js';
 import { setupCsEmoji } from './cs-emoji.js';
 import { gifEnabled, searchGif } from './gif.js';
 import { handleEconomyInteraction, handleXp } from './economy.js';
@@ -16,7 +16,7 @@ import { handleModeration } from './moderation.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
-import { voiceTrigger, canVoice, speakable, sendVoiceReply } from './voicemsg.js';
+import { voiceTrigger, canVoice, speakable, synth, sendVoiceReply } from './voicemsg.js';
 import { handleColorsInteraction } from './colors.js';
 import { chat, generate, resetHistory, rateLimited, friendlyError } from './ai.js';
 import { addKnowledge, allKnowledge } from './knowledge.js';
@@ -175,9 +175,13 @@ client.on(Events.MessageCreate, async (m) => {
     }
   }
 
-  // رسالة تنتهي بحرف V: كوكي ترد بفويس
+  // رسالة تنتهي بحرف V وموجهة لكوكي (منشن أو رد على رسالتها): ترد بصوتها
   const said = m.guild ? voiceTrigger(m.content) : null;
-  if (said) return voiceAnswer(m, said).catch((e) => console.warn('[voicemsg]', e?.message ?? e));
+  if (said) {
+    const toHer = m.mentions.has(client.user, { ignoreEveryone: true }) ||
+      (m.reference?.messageId && (await m.fetchReference().catch(() => null))?.author?.id === client.user.id);
+    if (toHer) return voiceAnswer(m, said).catch((e) => console.warn('[voicemsg]', e?.message ?? e));
+  }
 
   // كتابة كلمة "همس" وحدها تفتح واجهة الهمس
   if (m.content.trim() === 'همس') return sendWhisperInterface(m).catch((e) => console.error(e));
@@ -237,7 +241,17 @@ async function voiceAnswer(m, said) {
     return m.react('😒').catch(() => {});
   }
   try {
-    await sendVoiceReply(m, spoken);
+    const audio = await synth(spoken);
+    const room = m.member?.voice?.channel; // العضو في روم صوتي: تتكلم معه هناك بدل رسالة صوتية
+    if (room?.joinable && room.speakable) {
+      try {
+        await speakInVoice(room, audio.ogg);
+        return await m.react('🔊').catch(() => {});
+      } catch (e) {
+        console.error('[voice] speak failed:', e?.message ?? e);
+      }
+    }
+    await sendVoiceReply(m, audio);
   } catch (e) {
     console.error('[voicemsg]', e?.message ?? e); // ما قدرنا نسوي الصوت: نرد كتابة
     await m.reply({ content: reply.text, allowedMentions: { parse: [], repliedUser: false } });

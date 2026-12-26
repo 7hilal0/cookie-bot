@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { joinVoiceChannel, getVoiceConnection, VoiceConnectionStatus, entersState } from '@discordjs/voice';
+import { joinVoiceChannel, getVoiceConnection, VoiceConnectionStatus, entersState, createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType } from '@discordjs/voice';
+import { Readable } from 'node:stream';
 import { MessageFlags } from 'discord.js';
 
 // /تعال: يدخل الروم الصوتي ويبقى فيه (ويرجع تلقائياً إذا انقطع أو أُعيد تشغيله)
@@ -26,7 +27,7 @@ async function connect(guild, channelId) {
     guildId: guild.id,
     adapterCreator: guild.voiceAdapterCreator,
     selfDeaf: true, // لا يستمع لأحد
-    selfMute: true,
+    selfMute: false, // تتكلم لما أحد يكتب لها V وهو في الروم
   });
 
   connection.on('stateChange', (o, n) => console.log(`[voice] ${guild.id}: ${o.status} -> ${n.status}`));
@@ -65,6 +66,46 @@ function scheduleRejoin(guild) {
       scheduleRejoin(guild);
     }
   }, delay);
+}
+
+// تتكلم في روم العضو (V). بعدها ترجع لروم /تعال، أو تطلع بعد دقيقة هدوء
+const queue = new Map(); // guildId -> آخر كلام في الطابور
+const leaveTimers = new Map();
+
+export function speakInVoice(channel, ogg) {
+  const { guild } = channel;
+  const run = async () => {
+    clearTimeout(leaveTimers.get(guild.id));
+    try {
+      let conn = getVoiceConnection(guild.id);
+      if (conn?.joinConfig.channelId !== channel.id || conn.joinConfig.selfMute) conn = await connect(guild, channel.id);
+      else await entersState(conn, VoiceConnectionStatus.Ready, 10_000);
+      const player = createAudioPlayer();
+      const failed = new Promise((_, reject) => player.once('error', reject));
+      const sub = conn.subscribe(player);
+      try {
+        player.play(createAudioResource(Readable.from([ogg], { objectMode: false }), { inputType: StreamType.OggOpus }));
+        await Promise.race([failed, (async () => {
+          await entersState(player, AudioPlayerStatus.Playing, 5_000);
+          await entersState(player, AudioPlayerStatus.Idle, 60_000);
+        })()]);
+      } finally {
+        sub?.unsubscribe();
+        player.stop(true);
+      }
+    } finally {
+      const home = desired[guild.id];
+      if (home !== channel.id) {
+        leaveTimers.set(guild.id, setTimeout(() => {
+          if (desired[guild.id]) connect(guild, desired[guild.id]).catch(() => scheduleRejoin(guild));
+          else getVoiceConnection(guild.id)?.destroy();
+        }, 60_000));
+      }
+    }
+  };
+  const next = (queue.get(guild.id) ?? Promise.resolve()).catch(() => {}).then(run);
+  queue.set(guild.id, next);
+  return next;
 }
 
 // عند تشغيل البوت: يرجع للرومات التي كان فيها
