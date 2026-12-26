@@ -16,7 +16,7 @@ import { generate } from './ai.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
 // الفوز يعطي كوكز وانتصارات (ويحرّك رتبة بطل الألعاب)
-const REWARD = { rpsBot: 100, rpsPvp: 250, tttBot: 150, tttPvp: 300, guess: 300, quiz: 200 };
+const REWARD = { rpsBot: 100, rpsPvp: 250, tttBot: 150, tttPvp: 300, guess: 300, quiz: 25 };
 const MAX_REWARDS_PER_HOUR = 10; // حماية من تكرار اللعب لجمع الفلوس
 
 const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
@@ -490,7 +490,7 @@ const QUIZ_TIME = { solo: 20_000, group: 30_000 };
 const QUIZ_TICK = { solo: 2_000, group: 3_000 };
 const GROUP_MAX_Q = 10; // أقصى عدد أسئلة في الجولة الجماعية
 const CONTINUE_WAIT = 60_000; // وقت ضغط «كمّل» قبل ما تخلص الجولة
-const quizReward = (level) => REWARD.quiz + (level - 1) * 50;
+const quizReward = (level) => REWARD.quiz + (level - 1) * 5;
 const quizRuns = new Map(); // solo: `s:${uid}` | group: `g:${channelId}` -> id
 
 function timeBar(left, total) {
