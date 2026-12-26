@@ -189,7 +189,7 @@ client.on(Events.MessageCreate, async (m) => {
   }
 
   // كتابة كلمة "همس" وحدها تفتح واجهة الهمس
-  if (m.content.trim() === 'همس') return sendWhisperInterface(m).catch((e) => console.error(e));
+  if (/^(\*\s?)?همس$/.test(m.content.trim())) return sendWhisperInterface(m).catch((e) => console.error(e));
 
   const isDM = !m.guild;
   // لو العضو يرد (Reply) على رسالة: نقراها عشان نفهم الموضوع
