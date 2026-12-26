@@ -9,6 +9,8 @@ const last = new Map();
 
 // يرجع الكلام بدون V، أو null لو الرسالة ما تنتهي بـ V لحالها (كلمات مثل TV ما تنحسب)
 export function voiceTrigger(content) {
+  // المنشن بعد V (مثل: كيفك V @Cookie) ما يمنع التفعيل
+  content = String(content).replace(/(\s*<@[!&]?\d+>)+\s*$/, '');
   const m = /^([\s\S]*?[^A-Za-z0-9\s])?\s*(?<![A-Za-z0-9])[Vv]$/.exec(String(content).trim());
   const said = m?.[1]?.trim() ?? '';
   if (m && said) return said;

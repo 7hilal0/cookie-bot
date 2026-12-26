@@ -226,13 +226,16 @@ async function voiceAnswer(m, said) {
   const text = said.replace(new RegExp(`<@!?${client.user.id}>`, 'g'), '').trim() || 'هلا';
   let reply;
   try {
-    reply = await chat(m.channelId, identify(m.author), text, { guild: m.guild, member: m.member, said: text });
+    reply = await chat(m.channelId, identify(m.author), `${text}\n(ردك هنا فويس: لازم تقولين كلام، مو GIF بس. لو طلب غنا ألّفي سطرين من عندك)`, { guild: m.guild, member: m.member, said: text });
   } catch (e) {
     console.error(e);
     return m.reply(friendlyError(e));
   }
   const spoken = speakable(reply?.text);
-  if (!spoken) return m.react('😒').catch(() => {});
+  if (!spoken) {
+    if (reply?.gif) return m.reply(withGif(reply, { parse: [], repliedUser: false })); // ردت بـ GIF بس
+    return m.react('😒').catch(() => {});
+  }
   try {
     await sendVoiceReply(m, spoken);
   } catch (e) {
