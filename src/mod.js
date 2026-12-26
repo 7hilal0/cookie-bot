@@ -7,6 +7,24 @@ import {
   MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits as P,
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
+import { searchGif } from './gif.js';
+
+const GIFS = {
+  ban: ['anime ban hammer', '🔨 انتبند'],
+  kick: ['anime kick', '👢 انطرد'],
+  timeout: ['anime time out sit in corner', '⏳ أخذ تايم أوت'],
+  mute: ['anime shush quiet', '🔇 انكتم'],
+  move: ['anime drag away', '🚚 انتقل'],
+};
+
+// إعلان العقوبة بـ GIF مناسب في روم الأمر
+async function announce(channel, action, targetId) {
+  const [query, text] = GIFS[action];
+  const url = await searchGif(query);
+  const e = new EmbedBuilder().setColor(0xed4245).setDescription(`<@${targetId}> ${text}`);
+  if (url) e.setImage(url);
+  await channel.send({ embeds: [e], allowedMentions: { parse: [] } });
+}
 
 const DIR = process.env.DATA_DIR || './data';
 const FILE = path.join(DIR, 'mod.json');
@@ -46,6 +64,8 @@ function blocked(guild, actor, target, action) {
   if (target.id === actor.id) return 'ما تقدر تستخدمه على نفسك 😄';
   if (target.id === me.id) return 'تبيني أعاقب نفسي؟ 😒';
   if (target.id === guild.ownerId) return 'هذا مالك السيرفر، ما ينلمس 👑';
+  if (actor.id !== guild.ownerId && canModerate(guild, target, target.user))
+    return 'الأدمن ما يقدر يعاقب أدمن ثاني 🛡️';
   if (actor.id !== guild.ownerId && actor.roles.highest.comparePositionTo(target.roles.highest) <= 0)
     return 'رتبته مثل رتبتك أو أعلى منك 🔒';
   const ok = action === 'ban' ? target.bannable
@@ -176,6 +196,7 @@ async function apply(i, p, { minutes, off, roomId }) {
     detail = `إلى <#${roomId}>`;
   }
   await logAction(i.guild, { actorId: actor.id, title, targetId: target.id, reason: p.reason, detail });
+  if (!off) await announce(i.channel, p.action, target.id).catch((e) => console.warn('[mod-gif]', e?.message ?? e));
   return `تم ✅ ${title} <@${target.id}>${detail ? ` — ${detail}` : ''}`;
 }
 
