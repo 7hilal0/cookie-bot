@@ -1,4 +1,4 @@
-import { ChannelType, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 
 export const commands = [
   new SlashCommandBuilder()
@@ -60,6 +60,19 @@ export const commands = [
     .addSubcommand((c) =>
       c.setName('حذف_منتج').setDescription('احذف منتجاً من المتجر')
         .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج بالضبط').setRequired(true))
+    ),
+  new SlashCommandBuilder()
+    .setName('اشراف').setDescription('🛡️ إعدادات الإشراف').setDMPermission(false)
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand((c) =>
+      c.setName('رتبة_ادمن').setDescription('أضف أو شيل رتبة تقدر تستخدم أوامر الإشراف')
+        .addRoleOption((o) => o.setName('الرتبة').setDescription('الرتبة').setRequired(true))
+        .addBooleanOption((o) => o.setName('حذف').setDescription('شيلها من الإشراف'))
+    )
+    .addSubcommand((c) =>
+      c.setName('روم_السجل').setDescription('الروم اللي كوكي تكتب فيه من استخدم أمر ووش سوّى')
+        .addChannelOption((o) => o.setName('الروم').setDescription('الافتراضي: هذا الروم').addChannelTypes(ChannelType.GuildText))
+        .addBooleanOption((o) => o.setName('الغاء').setDescription('وقّف السجل'))
     ),
   new SlashCommandBuilder()
     .setName('حذف').setDescription('🛡️ احذف رسائل من هذي القناة (للإدارة)').setDMPermission(false)

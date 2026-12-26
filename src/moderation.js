@@ -1,5 +1,6 @@
 import { MessageFlags, PermissionFlagsBits as P } from 'discord.js';
 import { isBotAdmin } from './perms.js';
+import { logAction } from './mod.js';
 
 const NEEDED = [
   [P.ViewChannel, 'View Channel'],
@@ -53,6 +54,7 @@ export async function handleModeration(i) {
       if (batch.size < 100 && !all) break;
     }
     console.log(`[mod] ${i.user.username} /حذف ${all ? 'الكل' : count}: deleted ${done}/${seen}`);
+    if (done) await logAction(i.guild, { actorId: i.user.id, title: '🗑️ حذف رسائل', detail: `${done} رسالة في <#${i.channelId}>` });
     if (!seen) await status('ما لقيت رسائل في هذي القناة 🤔');
     else await status(`تم حذف **${done}** رسالة 🗑️${!all && seen < count ? `\n(ما كان في القناة غير ${seen} رسالة)` : ''}`);
   } catch (e) {

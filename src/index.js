@@ -13,6 +13,7 @@ import { makeArcadeBridge } from './chess-invite.js';
 import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './welcome.js';
 import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
+import { handleModStar, handleModInteraction, startMod } from './mod.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
@@ -83,6 +84,7 @@ const client = new Client({
 client.once(Events.ClientReady, async (c) => {
   console.log(`البوت شغال: ${c.user.tag} 🚀`);
   startBatchWelcome(c); // ترحيب جماعي كل 30 دقيقة
+  startMod(c); // فك الميوت لما تخلص مدته
   resumeRules(c); // تبديل GIF القوانين (لو كان شغال قبل إعادة التشغيل)
   try {
     // تسجيل أوامر / تلقائياً عند كل تشغيل
@@ -101,6 +103,7 @@ client.on(Events.InteractionCreate, async (i) => {
   if (await handleWelcomeInteraction(i)) return;
   if (await handleRulesInteraction(i)) return;
   if (await handleModeration(i)) return;
+  if (await handleModInteraction(i)) return;
   if (await handleColorsInteraction(i)) return;
   if (await handleEconomyInteraction(i)) return;
   if (await handleGamesInteraction(i)) return;
@@ -146,6 +149,8 @@ client.on(Events.GuildMemberAdd, handleMemberAdd);
 client.on(Events.MessageCreate, async (m) => {
   if (m.author.bot) return;
   handleXp(m).catch((e) => console.warn('[xp]', e?.message ?? e));
+  // أوامر الإشراف بالنجمة (*باند *تايم ...)
+  if (await handleModStar(m).catch((e) => { console.warn('[mod]', e?.message ?? e); return true; })) return;
   // اختصارات الألعاب بالنجمة (*نرد ...)
   if (await handleShortcut(m, handleGamesInteraction).catch((e) => { console.warn('[shortcut]', e?.message ?? e); return true; })) return;
 
