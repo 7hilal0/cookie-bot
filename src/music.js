@@ -1,8 +1,14 @@
 // مشغّل الأغاني: *شغل مع ملف صوتي أو رابط يوتيوب/ساوند كلاود (أو رد على رسالة فيها واحد منهم) — ولوحة تحكم
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder } from 'discord.js';
 import { createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType, VoiceConnectionStatus } from '@discordjs/voice';
 import { joinFor, goHome, musicBusy } from './voice.js';
+import { favorites, removeFavorite, toggleFavorite } from './favorites.js';
 import { isYouTube, linkInfo, mediaLink, openStream, searchSong, youtubeTitle, MAX_SECONDS } from './ytdl.js';
 
 const MAX_QUEUE = 25;
@@ -17,16 +23,36 @@ export function audioTracks(msg) {
     .map((a) => ({ url: a.url, title: String(a.title || a.name || 'مقطع').replace(/[*_`~|<>@]/g, ' ').slice(0, 80) }));
 }
 
-function transcode({ url, link, info }) {
-  const src = link ? openStream({ link, info }) : null; // yt-dlp ينزّل ويمرر لـ ffmpeg مباشرة
-  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', link ? 'pipe' : 'https,tls,tcp,crypto',
-    '-i', link ? 'pipe:0' : url, '-vn', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k', '-f', 'ogg', 'pipe:1'],
-  { stdio: [link ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+// نسخة مؤقتة من الأغنية الشغالة: التقديم وتغيير الصوت والتكرار تصير على طول بدون تنزيل ثاني
+const TMP = path.join(os.tmpdir(), 'cookie-music');
+fs.rmSync(TMP, { recursive: true, force: true });
+fs.mkdirSync(TMP, { recursive: true });
+const AHEAD = 64 * 1024 * 1024; // ننزّل الأغنية كاملة قدام، بدون ما ننتظر التشغيل
+const drop = (t) => { if (t?.file) fs.rm(t.file, { force: true }, () => {}); if (t) t.file = null; };
+
+function transcode(t, { at = 0, volume = 100 } = {}) {
+  const file = t.link && t.file ? t.file : null;
+  const src = t.link && !file ? openStream(t) : null; // yt-dlp ينزّل ويمرر لـ ffmpeg مباشرة
+  const input = file ?? (src ? 'pipe:0' : t.url);
+  const seek = at > 0 ? ['-ss', String(at)] : [];
+  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', file ? 'file' : src ? 'pipe' : 'https,tls,tcp,crypto',
+    ...(src ? [] : seek), '-i', input, ...(src ? seek : []), '-vn', ...(volume === 100 ? [] : ['-af', `volume=${volume / 100}`]),
+    '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k', '-f', 'ogg', 'pipe:1'],
+  { stdio: [src ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
   if (src) {
+    const tmp = path.join(TMP, crypto.randomUUID());
+    const save = fs.createWriteStream(tmp);
+    let saved = false;
+    const done = new Promise((ok) => { save.on('finish', () => ok(true)); save.on('error', (e) => { console.warn('[music] tmp:', e.message); src.stdout.unpipe(save); ok(false); }); });
+    src.on('close', async (code) => {
+      saved = code === 0 && (await done) && !t.gone && !t.file;
+      if (saved) t.file = tmp; else { src.stdout.unpipe(save); save.destroy(); fs.rm(tmp, { force: true }, () => {}); }
+    });
     src.on('error', (e) => { console.warn('[music] yt:', e.message); ff.kill('SIGKILL'); });
-    src.stderr.on('data', (d) => console.warn('[music] yt:', String(d).slice(0, 200)));
+    src.stderr.on('data', (d) => { if (/error/i.test(d)) console.warn('[music] yt:', String(d).slice(0, 200)); });
     ff.stdin.on('error', () => {}); // ffmpeg انقفل قبل ما يخلص التنزيل (تخطي أو إيقاف)
-    src.stdout.pipe(ff.stdin);
+    src.stdout.pipe(save);
+    src.stdout.pipe(new PassThrough({ highWaterMark: AHEAD })).pipe(ff.stdin);
     ff.on('close', () => src.kill('SIGKILL'));
   }
   ff.on('error', (e) => { console.warn('[music] ffmpeg:', e.message); ff.stdout.destroy(); });
@@ -43,6 +69,8 @@ const time = (sec) => {
 };
 const line = (t, n) => `${n + 1}. ${t.title}${t.seconds ? ` \`${time(t.seconds)}\`` : ''}`;
 
+const VOL = { min: 25, max: 200, step: 25 };
+
 function view(s) {
   const t = s.current;
   const e = new EmbedBuilder().setColor(s.paused ? 0x99aab5 : 0xf2a93b).setTitle(s.paused ? '⏸️ متوقفة' : '🎶 الحين تشتغل')
@@ -51,6 +79,7 @@ function view(s) {
       { name: '⏱️ المدة', value: t?.seconds ? time(t.seconds) : '—', inline: true },
       { name: '🎧 الروم', value: `<#${s.roomId}>`, inline: true },
       { name: '👤 طلبها', value: `<@${t?.by}>`, inline: true },
+      { name: '🔊 الصوت', value: `${s.volume}%`, inline: true },
     );
   if (s.queue.length) {
     e.addFields({ name: `📜 التالي (${s.queue.length})`, value: s.queue.slice(0, 5).map(line).join('\n') + (s.queue.length > 5 ? `\n+${s.queue.length - 5} غيرها` : '') });
@@ -60,13 +89,20 @@ function view(s) {
     components: [
       new ActionRowBuilder().addComponents(
         btn('restart', '⏮️', 'من البداية'),
+        btn('back', '⏪', '10 ث'),
         btn('pause', s.paused ? '▶️' : '⏸️', s.paused ? 'كمّل' : 'وقّف مؤقت', s.paused ? ButtonStyle.Success : ButtonStyle.Primary),
+        btn('fwd', '⏩', '10 ث'),
         btn('skip', '⏭️', 'التالي'),
       ),
       new ActionRowBuilder().addComponents(
+        btn('down', '🔉', 'أهدى').setDisabled(s.volume <= VOL.min),
+        btn('up', '🔊', 'أعلى').setDisabled(s.volume >= VOL.max),
         btn('loop', '🔁', s.loop ? 'تكرار: شغال' : 'تكرار', s.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
         btn('shuffle', '🔀', 'خلط').setDisabled(s.queue.length < 2),
         btn('list', '📜', 'القائمة'),
+      ),
+      new ActionRowBuilder().addComponents(
+        btn('fav', '⭐', 'المفضلة').setDisabled(!t?.link),
         btn('stop', '⏹️', 'إيقاف', ButtonStyle.Danger),
       ),
     ],
@@ -79,20 +115,31 @@ async function showPanel(s) {
   s.message = await s.text.send(view(s)).catch(() => null);
 }
 
-function playNext(s) {
+// يشغّل الأغنية الحالية من ثانية معيّنة وبمستوى الصوت الحالي
+function playFrom(s, at = 0) {
   s.ff?.kill('SIGKILL');
+  s.at = at;
+  s.paused = false;
+  s.ff = transcode(s.current, { at, volume: s.volume });
+  s.res = createAudioResource(s.ff.stdout, { inputType: StreamType.OggOpus });
+  s.player.play(s.res);
+}
+const position = (s) => s.at + (s.res?.playbackDuration ?? 0) / 1000;
+
+function playNext(s) {
+  const old = s.current;
   s.current = s.loop && s.current && !s.skip ? s.current : s.queue.shift();
   s.skip = false;
-  s.paused = false;
+  if (old && old !== s.current && !s.queue.includes(old)) { old.gone = true; drop(old); }
   if (!s.current) return end(s, '✅ خلصت القائمة');
-  s.ff = transcode(s.current);
-  s.player.play(createAudioResource(s.ff.stdout, { inputType: StreamType.OggOpus }));
+  playFrom(s);
   showPanel(s).catch(() => {});
 }
 
 function end(s, why) {
   if (s.done) return;
   s.done = true;
+  for (const t of [s.current, ...s.queue]) if (t) { t.gone = true; drop(t); }
   sessions.delete(s.guild.id);
   musicBusy.delete(s.guild.id);
   s.ff?.kill('SIGKILL');
@@ -107,11 +154,11 @@ async function start(m, room) {
   musicBusy.add(guild.id);
   let conn;
   try { conn = await joinFor(room); } catch (e) { musicBusy.delete(guild.id); throw e; }
-  const s = { guild, roomId: room.id, text: m.channel, queue: [], player: createAudioPlayer(), loop: false };
+  const s = { guild, roomId: room.id, text: m.channel, queue: [], player: createAudioPlayer(), loop: false, volume: 100, at: 0 };
   s.sub = conn.subscribe(s.player);
   s.player.on(AudioPlayerStatus.Idle, (old) => {
     if (s.done) return;
-    if ((old?.resource?.playbackDuration ?? 0) < 500) { // ملف خربان أو رابط انرفض: لا تكرره للأبد
+    if (!s.at && (old?.resource?.playbackDuration ?? 0) < 500) { // ملف خربان أو رابط انرفض: لا تكرره للأبد
       s.skip = true;
       if (s.current) s.text.send({ content: `ما قدرت أشغّل **${s.current.title}** 😕`, allowedMentions: { parse: [] } }).catch(() => {});
     }
@@ -151,8 +198,30 @@ export async function resolveSong({ link, name }) {
   return { track: { link, title: info.title, seconds: info.seconds, info: info.info } };
 }
 
+// قائمة المفضلة: اختيار أغنية يشغّلها، وقائمة ثانية للحذف (لصاحبها بس)
+function favView(uid) {
+  const list = favorites(uid);
+  if (!list.length) return { content: '⭐ مفضلتك فاضية. شغّل أغنية واضغط زر **المفضلة** في اللوحة', components: [], allowedMentions: { parse: [], repliedUser: false } };
+  const menu = (kind, text) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mu:${kind}:${uid}`).setPlaceholder(text)
+    .addOptions(list.map((f, n) => ({ label: f.title.slice(0, 100) || 'مقطع', value: String(n) }))));
+  return { content: `⭐ **مفضلة <@${uid}>** (${list.length})`, components: [menu('fplay', '▶️ اختر أغنية وأشغّلها'), menu('fdel', '🗑️ احذف أغنية')], allowedMentions: { parse: [], repliedUser: false } };
+}
+
+async function handleFavMenu(i) {
+  const [, kind, uid] = i.customId.split(':');
+  if (i.user.id !== uid) return i.reply({ content: 'هذي مفضلة غيرك 😄 اكتب `*مفضلتي`', flags: MessageFlags.Ephemeral });
+  const n = Number(i.values[0]);
+  if (kind === 'fdel') { removeFavorite(uid, n); return i.update(favView(uid)); }
+  const f = favorites(uid)[n];
+  if (!f) return i.update(favView(uid));
+  await i.deferUpdate();
+  // نفس طريق *شغل: كأنه كتب الأمر مع الرابط
+  return handleMusicStar({ guild: i.guild, author: i.user, member: i.member, channel: i.channel, content: `*شغل ${f.link}`, attachments: new Map(), reply: (p) => i.channel.send(p) });
+}
+
 export async function handleMusicStar(m) {
   if (!m.guild || m.author.bot) return false;
+  if (/^\*\s?(مفضلتي|مفضلة|مفضله|المفضلة|المفضله)$/.test(m.content.trim())) { await m.reply(favView(m.author.id)); return true; }
   const cmd = /^\*\s?(شغل|شغلي|اغاني|أغاني|موسيقى|موسيقا)(\s|$)/.exec(m.content.trim())?.[1];
   if (!cmd) return false;
   const note = async (content) => {
@@ -208,6 +277,7 @@ export async function handleMusicStar(m) {
 }
 
 export async function handleMusicInteraction(i) {
+  if (i.isStringSelectMenu?.() && /^mu:f(play|del):/.test(i.customId)) { await handleFavMenu(i); return true; }
   if (!i.isButton?.() || !i.customId.startsWith('mu:')) return false;
   const eph = (content) => i.reply({ content, flags: MessageFlags.Ephemeral });
   const s = sessions.get(i.guild.id);
@@ -229,11 +299,25 @@ export async function handleMusicInteraction(i) {
       [s.queue[n], s.queue[k]] = [s.queue[k], s.queue[n]];
     }
     await i.update(view(s));
-  } else if (act === 'restart') {
-    await i.deferUpdate();
-    if (s.current) s.queue.unshift(s.current);
-    s.skip = true;
-    playNext(s);
+  } else if (act === 'fav') {
+    if (!s.current?.link) { await eph('أقدر أحفظ الأغاني اللي من بحث أو رابط بس، مو الملفات المرفوعة'); return true; }
+    const res = toggleFavorite(i.user.id, s.current);
+    await eph(res === 'added' ? `⭐ انحفظت **${s.current.title}** في مفضلتك. شوفها بـ\`*مفضلتي\``
+      : res === 'removed' ? `شلت **${s.current.title}** من مفضلتك` : 'مفضلتك مليانة (25)، احذف وحدة من `*مفضلتي`');
+  } else if (['restart', 'back', 'fwd', 'up', 'down'].includes(act)) {
+    if (!s.current) { await i.deferUpdate(); return true; }
+    let at = act === 'restart' ? 0 : position(s) + (act === 'back' ? -10 : act === 'fwd' ? 10 : 0);
+    if (act === 'up') s.volume = Math.min(VOL.max, s.volume + VOL.step);
+    if (act === 'down') s.volume = Math.max(VOL.min, s.volume - VOL.step);
+    at = Math.max(0, at);
+    if (act === 'fwd' && s.current.seconds && at >= s.current.seconds - 1) {
+      await i.deferUpdate();
+      s.skip = true;
+      playNext(s);
+      return true;
+    }
+    playFrom(s, at);
+    await i.update(view(s));
   } else if (act === 'skip') {
     await i.deferUpdate();
     s.skip = true;
