@@ -17,8 +17,8 @@ export function audioTracks(msg) {
     .map((a) => ({ url: a.url, title: String(a.title || a.name || 'مقطع').replace(/[*_`~|<>@]/g, ' ').slice(0, 80) }));
 }
 
-function transcode({ url, link }) {
-  const src = link ? openStream(link) : null; // yt-dlp ينزّل ويمرر لـ ffmpeg مباشرة
+function transcode({ url, link, info }) {
+  const src = link ? openStream({ link, info }) : null; // yt-dlp ينزّل ويمرر لـ ffmpeg مباشرة
   const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', link ? 'pipe' : 'https,tls,tcp,crypto',
     '-i', link ? 'pipe:0' : url, '-vn', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k', '-f', 'ogg', 'pipe:1'],
   { stdio: [link ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
@@ -148,7 +148,7 @@ export async function resolveSong({ link, name }) {
   if (info.preview) return { no: 'هذا الرابط يعطيني أول 30 ثانية بس 🔒 جرب `*شغل` مع اسم الأغنية' };
   if (info.live) return { no: 'ما أقدر أشغّل البث المباشر 📡' };
   if (info.seconds > MAX_SECONDS) return { no: 'المقطع طويل، الحد ساعتين ⏳' };
-  return { track: { link, title: info.title, seconds: info.seconds } };
+  return { track: { link, title: info.title, seconds: info.seconds, info: info.info } };
 }
 
 export async function handleMusicStar(m) {

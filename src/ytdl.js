@@ -53,8 +53,14 @@ const env = () => Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'HTTPS_PROXY', '
 const ARGS = ['--ignore-config', '--no-playlist', '--playlist-items', '1', '--no-warnings', '--no-progress', '--no-cache-dir',
   '--js-runtimes', `node:${process.execPath}`, '--socket-timeout', '15', '-f', 'ba/b'];
 
-export function openStream(link) {
-  return spawn(BIN, [...ARGS, '-o', '-', '--', link], { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+// معلومات المقطع اللي جهزناها مسبقاً: ننزّل بها مباشرة بدون ما نطلب من الموقع مرة ثانية (فكرة من muse)
+// لو انتهت صلاحيتها، yt-dlp يرجع للرابط الأصلي لحاله
+export function openStream({ link, info }) {
+  if (!info) return spawn(BIN, [...ARGS, '-o', '-', '--', link], { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(BIN, [...ARGS, '-o', '-', '--load-info-json', '-'], { env: env(), stdio: ['pipe', 'pipe', 'pipe'] });
+  p.stdin.on('error', () => {});
+  p.stdin.end(info);
+  return p;
 }
 
 const cleanTitle = (t) => String(t ?? 'مقطع').replace(/[*_`~|<>@]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -80,11 +86,21 @@ async function run(args) {
   });
 }
 
-// يرجع { title, seconds, live } أو يرمي خطأ فيه kind
+const HEAVY = ['automatic_captions', 'subtitles', 'thumbnails', 'heatmap', 'description', 'tags', 'chapters', 'comments'];
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// يرجع { title, seconds, live, preview, info } أو يرمي خطأ فيه kind
 export async function linkInfo(link) {
-  const [j] = await run([...ARGS, '--print', '%(.{title,duration,is_live,format_id})j', '--', link]);
+  let j;
+  for (let n = 1; ; n++) {
+    try { [j] = await run([...ARGS, '--dump-json', '--', link]); break; } catch (e) {
+      // يوتيوب يرفض بشكل عشوائي: نعيد مرتين بس
+      if (e.kind !== 'blocked' || !isYouTube(link) || n >= 3) throw e;
+      await wait(1500 * n);
+    }
+  }
   if (!j) throw Object.assign(new Error('ما فيه مقطع'), { kind: 'gone' });
-  return { title: cleanTitle(j.title), seconds: Number(j.duration) || 0, live: Boolean(j.is_live), preview: /preview/i.test(j.format_id ?? '') };
+  for (const k of HEAVY) delete j[k];
+  return { title: cleanTitle(j.title), seconds: Number(j.duration) || 0, live: Boolean(j.is_live), preview: /preview/i.test(j.format_id ?? ''), info: JSON.stringify(j) };
 }
 
 export const isYouTube = (link) => /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(link).hostname);
@@ -132,7 +148,7 @@ export async function searchSong(name) {
     const part = list.slice(k, k + 3);
     const infos = await Promise.all(part.map((r) => linkInfo(r.link).catch((e) => { console.warn('[music] skip:', r.link, e.kind); return null; })));
     const n = infos.findIndex((x) => x && !x.live && !x.preview && x.seconds <= MAX_SECONDS);
-    if (n >= 0) return { link: part[n].link, title: infos[n].title, seconds: infos[n].seconds };
+    if (n >= 0) return { link: part[n].link, title: infos[n].title, seconds: infos[n].seconds, info: infos[n].info };
   }
   return null;
 }
