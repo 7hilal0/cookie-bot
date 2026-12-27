@@ -1,13 +1,15 @@
-// مشغّل الأغاني: *شغل مع ملف صوتي (أو رد على رسالة فيها ملف) — ولوحة تحكم
+// مشغّل الأغاني: *شغل مع ملف صوتي أو رابط يوتيوب/ساوند كلاود (أو رد على رسالة فيها واحد منهم) — ولوحة تحكم
 import { spawn } from 'node:child_process';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from 'discord.js';
 import { createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType, VoiceConnectionStatus } from '@discordjs/voice';
 import { joinFor, goHome, musicBusy } from './voice.js';
+import { linkInfo, mediaLink, openStream, MAX_SECONDS } from './ytdl.js';
 
 const MAX_QUEUE = 25;
 const sessions = new Map(); // guildId -> session
+const loading = new Set(); // أعضاء ننتظر روابطهم
 
-// ملفات ديسكورد بس (ما نفتح روابط من برا)
+// ملفات ديسكورد (الروابط لها ytdl.js)
 export function audioTracks(msg) {
   return [...(msg?.attachments?.values?.() ?? [])]
     .filter((a) => (/^audio\//.test(a.contentType ?? '') || /\.(mp3|ogg|wav|m4a|flac|opus|aac)$/i.test(a.name ?? '')) &&
@@ -15,10 +17,18 @@ export function audioTracks(msg) {
     .map((a) => ({ url: a.url, title: String(a.title || a.name || 'مقطع').replace(/[*_`~|<>@]/g, ' ').slice(0, 80) }));
 }
 
-function transcode(url) {
-  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'https,tls,tcp,crypto',
-    '-i', url, '-vn', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k', '-f', 'ogg', 'pipe:1'],
-  { stdio: ['ignore', 'pipe', 'pipe'] });
+function transcode({ url, link }) {
+  const src = link ? openStream(link) : null; // yt-dlp ينزّل ويمرر لـ ffmpeg مباشرة
+  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', link ? 'pipe' : 'https,tls,tcp,crypto',
+    '-i', link ? 'pipe:0' : url, '-vn', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k', '-f', 'ogg', 'pipe:1'],
+  { stdio: [link ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+  if (src) {
+    src.on('error', (e) => { console.warn('[music] yt:', e.message); ff.kill('SIGKILL'); });
+    src.stderr.on('data', (d) => console.warn('[music] yt:', String(d).slice(0, 200)));
+    ff.stdin.on('error', () => {}); // ffmpeg انقفل قبل ما يخلص التنزيل (تخطي أو إيقاف)
+    src.stdout.pipe(ff.stdin);
+    ff.on('close', () => src.kill('SIGKILL'));
+  }
   ff.on('error', (e) => { console.warn('[music] ffmpeg:', e.message); ff.stdout.destroy(); });
   ff.stderr.on('data', (d) => console.warn('[music] ffmpeg:', String(d).slice(0, 200)));
   return ff;
@@ -54,7 +64,7 @@ function playNext(s) {
   s.skip = false;
   s.paused = false;
   if (!s.current) return end(s, '✅ خلصت القائمة');
-  s.ff = transcode(s.current.url);
+  s.ff = transcode(s.current);
   s.player.play(createAudioResource(s.ff.stdout, { inputType: StreamType.OggOpus }));
   showPanel(s).catch(() => {});
 }
@@ -98,14 +108,37 @@ export async function handleMusicStar(m) {
     return true;
   };
   const room = m.member?.voice?.channel;
-  let s = sessions.get(m.guild.id);
   let tracks = audioTracks(m);
-  if (!tracks.length && m.reference?.messageId) tracks = audioTracks(await m.fetchReference().catch(() => null));
-  if (!tracks.length) {
+  let link = tracks.length ? null : mediaLink(m.content);
+  if (!tracks.length && !link && m.reference?.messageId) {
+    const ref = await m.fetchReference().catch(() => null);
+    tracks = audioTracks(ref);
+    if (!tracks.length) link = mediaLink(ref?.content);
+  }
+  let s = sessions.get(m.guild.id);
+  if (!tracks.length && !link) {
+    if (/https?:\/\//i.test(m.content)) return note('أشغّل روابط يوتيوب وساوند كلاود بس 🎵');
     if (s) { s.text = m.channel; await showPanel(s); return true; }
-    return note('ارفع ملف صوتي واكتب معه `*شغل`، أو رد على رسالة فيها ملف بـ`*شغل` 🎵');
+    return note('اكتب `*شغل` ومعه رابط يوتيوب أو ملف صوتي، أو رد على رسالة فيها واحد منهم بـ`*شغل` 🎵');
   }
   if (!room) return note('ادخل روم صوتي أول 🎧');
+  if (link) {
+    if (loading.has(m.author.id)) return note('لسا أجهز رابطك الأول ⏳');
+    if (loading.size >= 3) return note('عندي روابط كثيرة الحين، جرب بعد شوي ⏳');
+    loading.add(m.author.id);
+    try {
+      await m.channel.sendTyping().catch(() => {});
+      const info = await linkInfo(link);
+      if (info.live) return note('ما أقدر أشغّل البث المباشر 📡');
+      if (info.seconds > MAX_SECONDS) return note('المقطع طويل، الحد ساعتين ⏳');
+      tracks = [{ link, title: info.title }];
+    } catch (e) {
+      console.warn('[music] link:', e.kind, e.message);
+      return note(e.kind === 'blocked' ? 'الموقع رافض طلباتي الحين 😕 ارفع الأغنية كملف صوتي مع `*شغل`'
+        : e.kind === 'gone' ? 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' : 'ما قدرت أفتح الرابط 😕 تأكد منه وجرب مرة ثانية');
+    } finally { loading.delete(m.author.id); }
+    s = sessions.get(m.guild.id); // ممكن تغيّر الوضع وإحنا ننتظر
+  }
   if (s && s.roomId !== room.id) return note(`أنا أشغّل الحين في <#${s.roomId}> 🎶`);
   if (!s) {
     if (!room.joinable || !room.speakable) return note('ما أقدر أدخل أو أتكلم في رومك 🔒');
