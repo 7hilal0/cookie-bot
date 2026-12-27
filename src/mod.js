@@ -3,8 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, EmbedBuilder,
-  MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits as P,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits as P, StringSelectMenuBuilder, UserSelectMenuBuilder,
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
 import { searchGif } from './gif.js';
@@ -99,6 +98,7 @@ const ADMIN_HELP = [
   '`/اشراف رتبة_ادمن` و`/اشراف روم_السجل` ⚙️ (لصاحب Administrator)',
   '',
   'تقدر ترد على رسالة الشخص بدل المنشن.',
+  'اكتب `*ميوت` أو `*تايم` لحاله: تطلع لك قائمة المعاقبين الحين وتقدر تفكهم 🔓',
 ].join('\n');
 
 // *ادمن: قائمة أوامر الإدارة (إطار أحمر)
@@ -111,6 +111,55 @@ async function adminList(m) {
     allowedMentions: { parse: [], repliedUser: false },
   });
   setTimeout(() => msg.delete().catch(() => {}), allowed ? 60_000 : 12_000).unref?.();
+  return true;
+}
+
+// المعاقبين حالياً: { id, name, until } (until = 0 يعني بدون مدة معروفة)
+export async function activeList(guild, action) {
+  const now = Date.now(), out = new Map();
+  if (action === 'timeout') {
+    const all = await guild.members.fetch({ time: 8_000 }).catch(() => guild.members.cache);
+    for (const x of all.values()) if ((x.communicationDisabledUntilTimestamp ?? 0) > now) out.set(x.id, { id: x.id, name: x.displayName, until: x.communicationDisabledUntilTimestamp });
+  } else if (action === 'mute') {
+    const { mutes } = conf(guild.id);
+    const ids = new Set([...Object.keys(mutes), ...[...guild.voiceStates.cache.values()].filter((v) => v.serverMute).map((v) => v.id)]);
+    for (const id of ids) {
+      const x = guild.members.cache.get(id) ?? (await guild.members.fetch(id).catch(() => null));
+      if (x) out.set(id, { id, name: x.displayName, until: mutes[id] > now ? mutes[id] : 0 });
+    }
+  }
+  return [...out.values()].sort((a, b) => (a.until || Infinity) - (b.until || Infinity));
+}
+
+const newPending = (p) => {
+  for (const [k, v] of pending) if (Date.now() - v.at > TTL) pending.delete(k);
+  const id = crypto.randomBytes(4).toString('hex');
+  pending.set(id, { ...p, at: Date.now() });
+  return id;
+};
+
+// أمر بدون منشن: لوحة فيها اختيار الشخص، وتحتها قائمة المعاقبين (ميوت وتايم)
+async function askTarget(m, cmd) {
+  const listed = cmd.action === 'mute' || cmd.action === 'timeout';
+  const list = listed ? await activeList(m.guild, cmd.action) : [];
+  const id = newPending({ ...cmd, targetId: null, actorId: m.author.id });
+  const e = new EmbedBuilder().setColor(0xed4245).setTitle(TITLES[cmd.action])
+    .setDescription('⚠️ **لازم تمنشن شخص** أو ترد على رسالته، أو اختره من القائمة تحت 👇');
+  const rows = [new ActionRowBuilder().addComponents(new UserSelectMenuBuilder().setCustomId(`md:pick:${id}`).setPlaceholder('👤 اختر الشخص'))];
+  if (listed) {
+    e.addFields({
+      name: `${cmd.action === 'mute' ? '🔇 اللي عليهم ميوت' : '⏳ اللي عليهم تايم'} (${list.length})`,
+      value: list.length
+        ? list.slice(0, 15).map((x) => `<@${x.id}>${x.until ? ` — ينفك <t:${Math.ceil(x.until / 1000)}:R>` : ''}`).join('\n') + (list.length > 15 ? `\n+${list.length - 15} غيرهم` : '')
+        : 'ما فيه أحد الحين ✅',
+    });
+    if (list.length) {
+      rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`md:active:${id}`).setPlaceholder('🔓 اختر واحد منهم عشان تفكه أو تغيّر مدته')
+        .addOptions(list.slice(0, 25).map((x) => ({ label: x.name.slice(0, 100), value: x.id, ...(x.until ? { description: `باقي ${Math.ceil((x.until - Date.now()) / 60_000)} دقيقة` } : {}) })))));
+    }
+  }
+  const msg = await m.reply({ embeds: [e], components: rows, allowedMentions: { parse: [], repliedUser: false } });
+  setTimeout(() => msg.delete().catch(() => {}), 3 * 60_000).unref?.();
   return true;
 }
 
@@ -127,15 +176,13 @@ export async function handleModStar(m) {
   if (!canModerate(m.guild, m.member, m.author)) return note('هذا الأمر للإدارة فقط 🔒');
   let { targetId } = cmd;
   if (!targetId && m.reference?.messageId) targetId = (await m.fetchReference().catch(() => null))?.author?.id ?? null;
-  if (!targetId) return note('منشن الشخص أو رد على رسالته، مثلاً `*تايم @فلان السبب`');
+  if (!targetId) return askTarget(m, cmd);
   if (cmd.action === 'ban' && !cmd.reason) return note('الباند لازم له سبب: `*باند @فلان السبب`');
   const target = await m.guild.members.fetch(targetId).catch(() => null);
   if (!target) return note('ما لقيت هذا الشخص في السيرفر');
   const no = blocked(m.guild, m.member, target, cmd.action);
   if (no) return note(no);
-  for (const [k, v] of pending) if (Date.now() - v.at > TTL) pending.delete(k);
-  const id = crypto.randomBytes(4).toString('hex');
-  pending.set(id, { ...cmd, targetId, actorId: m.author.id, at: Date.now() });
+  const id = newPending({ ...cmd, targetId, actorId: m.author.id });
   await m.reply({
     content: `${TITLES[cmd.action]} <@${targetId}>`,
     components: [new ActionRowBuilder().addComponents(
@@ -246,6 +293,29 @@ export async function handleModInteraction(i) {
     const p = pending.get(id);
     if (!p || Date.now() - p.at > TTL) { await i.reply(eph('انتهت هذي اللوحة، أعد الأمر ⌛')); return true; }
     if (i.user.id !== p.actorId) { await i.reply(eph('اللوحة لصاحب الأمر بس 🔒')); return true; }
+    if (kind === 'pick' || kind === 'active') {
+      const target = await i.guild.members.fetch(i.values[0]).catch(() => null);
+      if (!target) { await i.reply(eph('ما لقيت هذا الشخص في السيرفر')); return true; }
+      const no = blocked(i.guild, i.member, target, p.action);
+      if (no) { await i.reply(eph(no)); return true; }
+      const next = { ...p, targetId: target.id };
+      const nid = newPending(next);
+      if (p.action === 'ban' && !p.reason) { // الباند لازم له سبب
+        await i.showModal(new ModalBuilder().setCustomId(`md:reason:${nid}`).setTitle('سبب الباند').addComponents(
+          new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('why').setLabel('ليش؟')
+            .setStyle(TextInputStyle.Short).setMaxLength(300).setRequired(true))));
+        return true;
+      }
+      await i.reply(panel(nid, next));
+      return true;
+    }
+    if (kind === 'reason') {
+      p.reason = i.fields.getTextInputValue('why').trim();
+      if (!p.reason) { await i.reply(eph('الباند لازم له سبب')); return true; }
+      await i.reply(panel(id, p));
+      return true;
+    }
+    if (!p.targetId) return true;
     if (kind === 'open') { await i.reply(panel(id, p)); return true; }
     if (kind === 'custom') {
       await i.showModal(new ModalBuilder().setCustomId(`md:modal:${id}`).setTitle('المدة').addComponents(
