@@ -8,7 +8,6 @@ import { gifEnabled, searchGif } from './gif.js';
 import { handleEconomyInteraction, handleXp, taxOnPlay } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
-import { linkInfo } from './ytdl.js';
 import { startWeb } from './web.js';
 import { makeArcadeBridge } from './chess-invite.js';
 import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './welcome.js';
@@ -95,9 +94,6 @@ client.once(Events.ClientReady, async (c) => {
     await setupCsEmoji(c);
     if (gifEnabled()) console.log('[gif] test:', (await searchGif('hello')) ?? 'لا نتيجة');
     await restoreVoice(c);
-    // فحص: هل المواقع ترضى تعطينا الصوت من هذا السيرفر؟
-    for (const l of ['https://www.youtube.com/watch?v=jNQXAC9IVRw', 'https://soundcloud.com/forss/flickermood'])
-      linkInfo(l).then((x) => console.log('[yt] test ok:', l, x.title, x.seconds), (e) => console.warn('[yt] test fail:', l, e.kind, e.message));
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);
   }

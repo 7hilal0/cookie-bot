@@ -117,9 +117,9 @@ export async function handleMusicStar(m) {
   }
   let s = sessions.get(m.guild.id);
   if (!tracks.length && !link) {
-    if (/https?:\/\//i.test(m.content)) return note('أشغّل روابط يوتيوب وساوند كلاود بس 🎵');
+    if (/https?:\/\//i.test(m.content)) return note('أشغّل روابط ساوند كلاود بس 🎵');
     if (s) { s.text = m.channel; await showPanel(s); return true; }
-    return note('اكتب `*شغل` ومعه رابط يوتيوب أو ملف صوتي، أو رد على رسالة فيها واحد منهم بـ`*شغل` 🎵');
+    return note('اكتب `*شغل` ومعه رابط ساوند كلاود أو ملف صوتي، أو رد على رسالة فيها واحد منهم بـ`*شغل` 🎵');
   }
   if (!room) return note('ادخل روم صوتي أول 🎧');
   if (link) {
@@ -134,7 +134,7 @@ export async function handleMusicStar(m) {
       tracks = [{ link, title: info.title }];
     } catch (e) {
       console.warn('[music] link:', e.kind, e.message);
-      return note(e.kind === 'blocked' ? 'الموقع رافض طلباتي الحين 😕 ارفع الأغنية كملف صوتي مع `*شغل`'
+      return note(e.kind === 'blocked' ? 'الموقع حاظر سيرفري ورافض يعطيني الصوت 😕 جرب رابط ساوند كلاود، أو ارفع الأغنية كملف مع `*شغل`'
         : e.kind === 'gone' ? 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' : 'ما قدرت أفتح الرابط 😕 تأكد منه وجرب مرة ثانية');
     } finally { loading.delete(m.author.id); }
     s = sessions.get(m.guild.id); // ممكن تغيّر الوضع وإحنا ننتظر
