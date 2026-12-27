@@ -272,34 +272,84 @@ const shuffleQ = ([q, opts, ans]) => {
   return [q, order.map((k) => opts[k]), order.indexOf(ans)];
 };
 
-async function aiQuestion(level) {
-  const [lname, ldesc] = LEVELS[level - 1];
-  const system = 'أنت تكتب أسئلة مسابقات ثقافة عامة بالعربية البسيطة لسيرفر ديسكورد. السؤال قصير وواضح، وجوابه معروف ومؤكد ولا خلاف عليه. تجنّب السياسة والدين والأحداث الجارية والأرقام التي تتغير. أجب بـ JSON فقط بدون أي نص آخر.';
-  const prompt = `اكتب سؤالاً واحداً جديداً في مجال: ${pick(TOPICS)}.
-مستوى الصعوبة: ${lname} (${level} من ${MAX_LEVEL}) — ${ldesc}.
-4 خيارات قصيرة (كل خيار أقل من 40 حرف)، واحد فقط صحيح، والخيارات الغلط معقولة.
-لا تكرر ولا تشابه هذه الأسئلة: ${seenList.slice(-30).join(' | ') || 'لا يوجد'}
-الشكل: {"q": "السؤال", "options": ["أ", "ب", "ج", "د"], "answer": رقم الخيار الصحيح من 0 إلى 3}`;
-  const txt = await Promise.race([
-    generate(system, [{ role: 'user', text: prompt }]),
-    new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 12_000)),
-  ]);
-  const j = JSON.parse(String(txt).match(/\{[\s\S]*\}/)?.[0] ?? 'null');
+// كل طلب للذكاء يجيب 10 أسئلة وتنحفظ في مخزون لكل مستوى (سؤال لكل طلب كان يخلّص حصة كوكي)
+const BATCH = 10;
+const AI_REST_MS = 30 * 60_000; // لو فشل الذكاء نرتاح نص ساعة ونلعب من القائمة
+const STOCK_FILE = path.join(process.env.DATA_DIR || './data', 'quiz-stock.json');
+let stock = {}; // level -> [[q, opts, ans]]
+try { stock = JSON.parse(fs.readFileSync(STOCK_FILE, 'utf8')) ?? {}; } catch {}
+const refills = new Map(); // level -> طلب شغّال الحين
+let aiRestUntil = 0;
+function saveStock() {
+  try {
+    fs.mkdirSync(path.dirname(STOCK_FILE), { recursive: true });
+    fs.writeFileSync(STOCK_FILE, JSON.stringify(stock));
+  } catch (e) { console.warn('[quiz] تعذر حفظ المخزون:', e?.message ?? e); }
+}
+
+function validQuestion(j) {
   const q = String(j?.q ?? '').trim();
   const opts = Array.isArray(j?.options) ? j.options.map((o) => String(o).trim()) : [];
   const ans = Number(j?.answer);
   const ok = q && q.length <= 200 && opts.length === 4 && opts.every((o) => o && o.length <= 80)
     && new Set(opts).size === 4 && Number.isInteger(ans) && ans >= 0 && ans <= 3;
-  if (!ok) throw new Error('سؤال غير صالح');
-  if (seen.has(norm(q))) throw new Error('سؤال مكرر');
-  return [q, opts, ans];
+  return ok ? [q, opts, ans] : null;
 }
 
-// يجيب سؤال جديد (يحاول مع الذكاء مرتين، وبعدها القائمة الاحتياطية)
-async function nextQuestion(level) {
-  let item = null;
-  for (let t = 0; t < 2 && !item; t++) {
-    try { item = await aiQuestion(level); } catch (e) { console.warn('[quiz] سؤال الذكاء فشل:', e?.message ?? e); }
+async function fetchQuestions(level) {
+  const [lname, ldesc] = LEVELS[level - 1];
+  const topics = [...TOPICS].sort(() => Math.random() - 0.5).slice(0, BATCH);
+  const system = 'أنت تكتب أسئلة مسابقات ثقافة عامة بالعربية البسيطة لسيرفر ديسكورد. السؤال قصير وواضح، وجوابه معروف ومؤكد ولا خلاف عليه. تجنّب السياسة والدين والأحداث الجارية والأرقام التي تتغير. أجب بـ JSON فقط بدون أي نص آخر.';
+  const prompt = `اكتب ${BATCH} أسئلة جديدة ومختلفة، موزعة على هذه المجالات: ${topics.join('، ')}.
+مستوى الصعوبة لكل الأسئلة: ${lname} (${level} من ${MAX_LEVEL}) — ${ldesc}.
+لكل سؤال 4 خيارات قصيرة (كل خيار أقل من 40 حرف)، واحد فقط صحيح، والخيارات الغلط معقولة.
+لا تكرر ولا تشابه هذه الأسئلة: ${seenList.slice(-60).join(' | ') || 'لا يوجد'}
+الشكل: [{"q": "السؤال", "options": ["أ", "ب", "ج", "د"], "answer": رقم الخيار الصحيح من 0 إلى 3}]`;
+  const txt = String(await generate(system, [{ role: 'user', text: prompt }], false, { spare: false, maxTokens: 4000 }));
+  // نقرأ كل سؤال لحاله: لو انقطع الرد أو انكسر سؤال، الباقي يبقى سليم
+  const have = new Set((stock[level] ?? []).map(([q]) => norm(q)));
+  const list = [];
+  for (const part of txt.match(/\{[^{}]*\}/g) ?? []) {
+    let item = null;
+    try { item = validQuestion(JSON.parse(part)); } catch {}
+    if (!item || seen.has(norm(item[0])) || have.has(norm(item[0]))) continue;
+    have.add(norm(item[0]));
+    list.push(item);
+  }
+  if (!list.length) throw new Error('ما فيه أسئلة صالحة');
+  stock[level] = [...(stock[level] ?? []), ...list];
+  saveStock();
+}
+
+// طلب واحد فقط لكل مستوى في نفس الوقت، ولا نطلب وقت الراحة
+function refill(level) {
+  if (Date.now() < aiRestUntil) return Promise.resolve();
+  if (!refills.has(level)) {
+    refills.set(level, fetchQuestions(level)
+      .catch((e) => {
+        aiRestUntil = Date.now() + AI_REST_MS;
+        console.warn('[quiz] سؤال الذكاء فشل، نستخدم القائمة نص ساعة:', String(e?.message ?? e).slice(0, 120));
+      })
+      .finally(() => refills.delete(level)));
+  }
+  return refills.get(level);
+}
+
+function takeStock(level) {
+  const list = stock[level] ?? [];
+  while (list.length) {
+    const item = list.shift();
+    if (!seen.has(norm(item[0]))) { saveStock(); return item; }
+  }
+  return null;
+}
+
+// يجيب سؤال جديد (من المخزون، وإذا فضى نعبّيه، وبعدها القائمة الاحتياطية)
+export async function nextQuestion(level) {
+  let item = takeStock(level);
+  if (!item) {
+    await Promise.race([refill(level), new Promise((r) => setTimeout(r, 12_000))]);
+    item = takeStock(level);
   }
   if (!item) {
     const fresh = QUIZ.filter(([q]) => !seen.has(norm(q)));
