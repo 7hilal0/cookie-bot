@@ -180,6 +180,7 @@ export async function handleMusicStar(m) {
     if (loading.has(m.author.id)) return note('لسا أجهز طلبك الأول ⏳');
     if (loading.size >= 3) return note('عندي طلبات كثيرة الحين، جرب بعد شوي ⏳');
     loading.add(m.author.id);
+    const typing = setInterval(() => m.channel.sendTyping().catch(() => {}), 8_000); // البحث ممكن ياخذ لين 20 ثانية
     try {
       await m.channel.sendTyping().catch(() => {});
       const got = await resolveSong({ link, name });
@@ -189,7 +190,7 @@ export async function handleMusicStar(m) {
     } catch (e) {
       console.warn('[music] song:', e.kind, e.message);
       return note('ما قدرت أجيب الأغنية 😕 جرب مرة ثانية');
-    } finally { loading.delete(m.author.id); }
+    } finally { clearInterval(typing); loading.delete(m.author.id); }
     s = sessions.get(m.guild.id); // ممكن تغيّر الوضع وإحنا ننتظر
   }
   if (s && s.roomId !== room.id) return note(`أنا أشغّل الحين في <#${s.roomId}> 🎶`);

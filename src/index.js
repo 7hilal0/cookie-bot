@@ -94,7 +94,6 @@ client.once(Events.ClientReady, async (c) => {
     await setupCsEmoji(c);
     if (gifEnabled()) console.log('[gif] test:', (await searchGif('hello')) ?? 'لا نتيجة');
     await restoreVoice(c);
-    import('./probe-tmp.js').catch((e) => console.warn('[probe]', e.message));
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);
   }
