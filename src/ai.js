@@ -107,6 +107,32 @@ async function askClaude(system, msgs) {
   return JSON.parse(body).content?.filter((b) => b.type === 'text').map((b) => b.text).join('\n') || '';
 }
 
+// احتياطي: Groq (المجاني) يرد إذا Gemini خلصت حصته أو تعطل. يشتغل فقط مع GROQ_API_KEY
+// حد Groq المجاني للتوكنز صغير، فنقص التعليمات (نبقي أولها وآخرها) ونرسل آخر 6 رسائل
+const clip = (s, n = 5000) => (s.length > n * 2 ? `${s.slice(0, n)}\n…\n${s.slice(-n)}` : s);
+async function askGroq(system, msgs, json) {
+  let last;
+  for (const model of (process.env.GROQ_MODEL || 'openai/gpt-oss-120b,qwen/qwen3.8-27b').split(',')) {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      body: JSON.stringify({
+        model: model.trim(),
+        messages: [{ role: 'system', content: clip(system) }, ...msgs.slice(-6).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }))],
+        max_completion_tokens: 1000,
+        ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        ...(json ? { response_format: { type: 'json_object' } } : {}),
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const body = await res.text();
+    if (res.ok) return JSON.parse(body).choices?.[0]?.message?.content || '';
+    last = httpError(res, body);
+    console.warn(`[ai] groq ${model}: ${res.status}`);
+  }
+  throw last;
+}
+
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
 // json: false نص عادي، true رد JSON، 'mom' رد JSON مع حقول ماما
 // يعيد المحاولة عند ضغط/تعطل مؤقت من الخدمة (503 وأخواتها)
@@ -119,6 +145,11 @@ export async function generate(system, msgs, json = false) {
       return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json, model);
     } catch (e) {
       const retryable = [429, 500, 502, 503, 504].includes(e?.status);
+      const spare = retryable && PROVIDER !== 'claude' && process.env.GROQ_API_KEY;
+      // 429 = الحصة خلصت: ما ننتظر، نروح للاحتياطي فوراً
+      if (spare && (e.status === 429 || attempt >= delays.length)) {
+        return askGroq(system, msgs, json).catch(() => { throw e; });
+      }
       if (!retryable || attempt >= delays.length) throw e;
       console.warn(`[ai] ${e.status}، إعادة المحاولة ${attempt + 1}...`);
       await new Promise((r) => setTimeout(r, delays[attempt]));
