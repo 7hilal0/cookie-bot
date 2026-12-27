@@ -102,7 +102,7 @@ const words = (t) => [...new Set(String(t).normalize('NFKC').toLowerCase().repla
 // يشيل الزوائد من عنوان يوتيوب: (Official Video) [4K] ...
 export const songName = (t) => {
   const s = String(t).replace(/[([{][^)\]}]*(official|video|audio|lyrics?|clip|hd|4k|كليب|كلمات|حصري|فيديو|رسمي)[^)\]}]*[)\]}]/gi, ' ')
-    .replace(/\b(official|music video|lyrics?|video ?clip|audio)\b|فيديو كليب|حصرياً?/gi, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/\b(official|music video|lyrics?|video ?clip|audio)\b|فيديو كليب|حصرياً?/gi, ' ').replace(/\s(ft|feat|featuring)\b\.?.*$/i, ' ').replace(/\s+/g, ' ').trim();
   return (s || String(t)).slice(0, 120);
 };
 const EDITS = /^(remix|mix|mashup|bootleg|cover|nightcore|hardstyle|slowed|reverb|sped|speed|karaoke|instrumental|edit|8d|ريمكس|كفر|كاريوكي|مسرع|بطيء|بطيئ)$/;
@@ -115,7 +115,7 @@ export function bestMatch(name, rows, min = 0.5) {
     const score = want.length ? want.filter((w) => have.has(w)).length / want.length : 0;
     // الكلمات الزايدة (ريمكس، كفر، نايتكور...) تنزّل النتيجة شوي، فالأصلية تفوز
     const extra = words(r.title).filter((w) => !want.includes(w));
-    const rank = score - Math.min(0.3, extra.length * 0.04) - (extra.some((w) => EDITS.test(w)) ? 0.4 : 0);
+    const rank = score - Math.min(0.3, extra.length * 0.04) - (extra.some((w) => EDITS.test(w)) ? 0.6 : 0);
     if (score >= min && rank > (best?.rank ?? -9)) best = { ...r, rank };
   }
   return best;
