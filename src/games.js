@@ -335,7 +335,7 @@ function panel(ownerId, name, avatarUrl, guild, banner = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🔢', 'خمّن الرقم', 'رقم سري من 1 إلى 100: فردي (5 محاولات مع تلميح) أو جماعي مع الشلة (7 دقائق).', `${REWARD.guess} Cs • ${cdLabel('guess')}`, 'guess', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة من ذكاء كوكي 🤖 تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ${cdLabel('quiz')}`, 'quiz', ButtonStyle.Success))
+    .addSectionComponents(item('🧠', 'سؤال', 'أسئلة متنوعة تصعب مع كل جواب صح. فردي (20 ث) أو جماعي (30 ث).', `${REWARD.quiz}+ Cs لكل جواب صح • ${cdLabel('quiz')}`, 'quiz', ButtonStyle.Success))
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(item('🧩', 'ذاكرة الإيموجي', 'يطلع ترتيب عشوائي من 3 إيموجي لـ6 ثواني ويختفي، وتكرره بنفس الترتيب من لوحة الـ9. كل مستوى يزيد إيموجي وما له نهاية، وغلطة وحدة تخلصها.', `${memPot(1)}+ Cs (تزيد مع كل مستوى) • ⏳ ${fmtCd(CD_MS.mem)}`, 'mem', ButtonStyle.Success));
   // آخر زر: موقع اركيد (الشطرنج حالياً) — يظهر لما يكون للموقع رابط

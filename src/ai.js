@@ -1,5 +1,6 @@
 import { serverMap } from './servermap.js';
 import { SYSTEM_PROMPT } from './personality.js';
+import { ABILITIES } from './abilities.js';
 import { gifEnabled, searchGif } from './gif.js';
 import { knowledgeBlock } from './knowledge.js';
 import {
@@ -317,7 +318,7 @@ export async function chat(channelId, user, text, place = {}) {
       : `الشخص الذي يكلمك الآن: ${user.name}. مزاجك تجاهه: ${moodText(profile.affinity)}.`;
   if (user.role === 'mom') momSample(text);
   const system =
-    SYSTEM_PROMPT + knowledgeBlock() + factsBlock() + momBlock() + serverMap(place.guild, place.member) + '\n\n' + who +
+    SYSTEM_PROMPT + ABILITIES + knowledgeBlock() + factsBlock() + momBlock() + serverMap(place.guild, place.member) + '\n\n' + who +
     (user.role === 'mom' ? MOM_LEARN(momCanAsk()) : '') + outputFormat(user.role === 'mom') + (gifEnabled() ? GIF_RULE : '') + (user.role === 'dad' ? DAD_MENTION : NO_MENTION);
 
   // طلب حركة صريح: نفحص كلام العضو نفسه (place.said) بدون سياق الرسالة المردود عليها
@@ -372,7 +373,7 @@ const LURK_RULES = `
 
 // lines: سطور "الاسم: النص" من الأقدم للأحدث. يرجع نص الرد أو null إذا قرر السكوت.
 export async function lurkReply(lines, place = {}) {
-  const system = SYSTEM_PROMPT + knowledgeBlock() + serverMap(place.guild, place.member) + LURK_RULES + outputFormat(false) + NO_MENTION;
+  const system = SYSTEM_PROMPT + ABILITIES + knowledgeBlock() + serverMap(place.guild, place.member) + LURK_RULES + outputFormat(false) + NO_MENTION;
   const out = parseOutput((await generate(system, [{ role: 'user', text: lines.join('\n') }], true)) || '');
   const reply = out.reply?.trim();
   if (!reply || /^null$/i.test(reply)) return null;
