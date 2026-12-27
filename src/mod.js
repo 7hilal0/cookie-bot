@@ -69,6 +69,8 @@ export function parseMod(content) {
   return { action, targetId, reason, minutes };
 }
 
+const STAFF = [P.BanMembers, P.KickMembers, P.ModerateMembers, P.ManageGuild, P.ManageRoles];
+
 // يرجع سبب المنع، أو null لو مسموح
 function blocked(guild, actor, target, action) {
   const me = guild.members.me;
@@ -77,8 +79,10 @@ function blocked(guild, actor, target, action) {
   if (target.id === guild.ownerId) return 'هذا مالك السيرفر، ما ينلمس 👑';
   if (actor.id !== guild.ownerId && canModerate(guild, target, target.user))
     return 'الأدمن ما يقدر يعاقب أدمن ثاني 🛡️';
-  if (actor.id !== guild.ownerId && actor.roles.highest.comparePositionTo(target.roles.highest) <= 0)
-    return 'رتبته مثل رتبتك أو أعلى منك 🔒';
+  // ما نقارن ترتيب الرتب: رتب الألوان والتوب واللفلات ترفع العضو العادي فوق المشرف
+  // نحمي بس اللي عنده صلاحيات إشراف حقيقية في ديسكورد
+  if (actor.id !== guild.ownerId && STAFF.some((x) => target.permissions.has(x)))
+    return 'هذا من طاقم السيرفر (عنده صلاحيات إشراف)، ما تقدر تعاقبه 🛡️';
   const ok = action === 'ban' ? target.bannable
     : action === 'kick' ? target.kickable
     : action === 'timeout' ? target.moderatable
