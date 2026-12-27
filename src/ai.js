@@ -136,7 +136,8 @@ async function askGroq(system, msgs, json) {
 // احتياطي: OpenRouter. يشتغل فقط مع OPENROUTER_API_KEY، والافتراضي النماذج المجانية فقط
 async function askOpenRouter(system, msgs, json) {
   let last;
-  for (const model of (process.env.OPENROUTER_MODEL || 'openrouter/free').split(',')) {
+  // openrouter/free يختار نموذجاً مجانياً عشوائياً وبعضها يعلّق، فنجربه مرتين بمهلة قصيرة
+  for (const model of (process.env.OPENROUTER_MODEL || 'openrouter/free,openrouter/free').split(',')) {
     try {
       const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
@@ -147,7 +148,7 @@ async function askOpenRouter(system, msgs, json) {
           max_tokens: 2000, // نماذج التفكير تستهلك جزءاً منها قبل الرد
           ...(json ? { response_format: { type: 'json_object' } } : {}),
         }),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(15_000),
       });
       const body = await res.text();
       if (!res.ok) throw httpError(res, body);
