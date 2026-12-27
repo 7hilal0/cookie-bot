@@ -14,7 +14,8 @@ import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './
 import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
 import { handleModStar, handleModInteraction, startMod } from './mod.js';
-import { handleMusicStar, handleMusicInteraction } from './music.js';
+import { handleMusicStar, handleMusicInteraction, resolveSong } from './music.js';
+import { openStream } from './ytdl.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
@@ -94,6 +95,7 @@ client.once(Events.ClientReady, async (c) => {
     await setupCsEmoji(c);
     if (gifEnabled()) console.log('[gif] test:', (await searchGif('hello')) ?? 'لا نتيجة');
     await restoreVoice(c);
+    for (const q of [{ link: 'https://youtu.be/rMQiuxivmvw' }, { name: 'Despacito Luis Fonsi' }, { name: 'محمد عبده الاماكن' }]) resolveSong(q).then((r) => { console.log('[song] test', JSON.stringify(q), JSON.stringify(r)); if (r.track) { let n = 0; const p = openStream(r.track.link); p.stdout.on('data', (d) => { n += d.length; }); p.on('close', (x) => console.log('[song] bytes', r.track.title, n, 'exit', x)); } }, (e) => console.warn('[song] fail', e.message));
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);
   }

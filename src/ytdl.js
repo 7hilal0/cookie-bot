@@ -74,7 +74,7 @@ async function run(args) {
       const rows = out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
       if (rows.length || code === 0) return resolve(rows);
       const e = new Error(err.trim().slice(-300) || 'انتهى الوقت');
-      e.kind = /not a bot|\b429\b|\b403\b/i.test(err) ? 'blocked' : /private|unavailable|removed|copyright|age|country/i.test(err) ? 'gone' : 'fail';
+      e.kind = /DRM/.test(err) ? 'drm' : /not a bot|\b429\b|\b403\b/i.test(err) ? 'blocked' : /private|unavailable|removed|copyright|age|country/i.test(err) ? 'gone' : 'fail';
       reject(e);
     });
   });
@@ -82,9 +82,9 @@ async function run(args) {
 
 // يرجع { title, seconds, live } أو يرمي خطأ فيه kind
 export async function linkInfo(link) {
-  const [j] = await run([...ARGS, '--print', '%(.{title,duration,is_live})j', '--', link]);
+  const [j] = await run([...ARGS, '--print', '%(.{title,duration,is_live,format_id})j', '--', link]);
   if (!j) throw Object.assign(new Error('ما فيه مقطع'), { kind: 'gone' });
-  return { title: cleanTitle(j.title), seconds: Number(j.duration) || 0, live: Boolean(j.is_live) };
+  return { title: cleanTitle(j.title), seconds: Number(j.duration) || 0, live: Boolean(j.is_live), preview: /preview/i.test(j.format_id ?? '') };
 }
 
 export const isYouTube = (link) => /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(link).hostname);
@@ -107,27 +107,32 @@ export const songName = (t) => {
 };
 const EDITS = /^(remix|mix|mashup|bootleg|cover|nightcore|hardstyle|slowed|reverb|sped|speed|karaoke|instrumental|edit|8d|ريمكس|كفر|كاريوكي|مسرع|بطيء|بطيئ)$/;
 // أقرب نتيجة: كم كلمة من الاسم المطلوب موجودة فيها. أقل من النصف = مو هي
-export function bestMatch(name, rows, min = 0.5) {
+export function rankMatches(name, rows, min = 0.5) {
   const want = words(name);
-  let best = null;
-  for (const r of rows) {
+  return rows.map((r) => {
     const have = new Set(words(`${r.title} ${r.uploader ?? ''}`));
     const score = want.length ? want.filter((w) => have.has(w)).length / want.length : 0;
-    // الكلمات الزايدة (ريمكس، كفر، نايتكور...) تنزّل النتيجة شوي، فالأصلية تفوز
+    // الكلمات الزايدة (ريمكس، كفر، نايتكور...) تنزّل النتيجة، فالأصلية تفوز
     const extra = words(r.title).filter((w) => !want.includes(w));
     const rank = score - Math.min(0.3, extra.length * 0.04) - (extra.some((w) => EDITS.test(w)) ? 0.6 : 0);
-    if (score >= min && rank > (best?.rank ?? -9)) best = { ...r, rank };
-  }
-  return best;
+    return { ...r, score, rank };
+  }).filter((r) => r.score >= min).sort((x, y) => y.rank - x.rank);
 }
 
 // يدور أغنية بالاسم في ساوند كلاود. يرجع { link, title } أو null
 export async function searchSong(name) {
   const q = songName(name).replace(/[\r\n]+/g, ' ');
   const rows = await run(['--ignore-config', '--no-warnings', '--no-cache-dir', '--socket-timeout', '15', '--flat-playlist',
-    '--print', '%(.{title,uploader,url,webpage_url,duration})j', '--', `scsearch8:${q}`]);
+    '--print', '%(.{title,uploader,url,webpage_url,duration})j', '--', `scsearch15:${q}`]);
   const ok = rows.map((r) => ({ ...r, link: mediaLink(r.webpage_url) ?? mediaLink(r.url) }))
     .filter((r) => r.link && r.title && !(r.duration > MAX_SECONDS));
-  const hit = bestMatch(q, ok);
-  return hit && { link: hit.link, title: cleanTitle(hit.title) };
+  // النسخ الرسمية غالباً محمية (DRM) أو مقطع 30 ثانية: نفحص كل نسخة ونختار أول وحدة تشتغل
+  const list = rankMatches(q, ok).slice(0, 9);
+  for (let k = 0; k < list.length; k += 3) {
+    const part = list.slice(k, k + 3);
+    const infos = await Promise.all(part.map((r) => linkInfo(r.link).catch((e) => { console.warn('[music] skip:', r.link, e.kind); return null; })));
+    const n = infos.findIndex((x) => x && !x.live && !x.preview && x.seconds <= MAX_SECONDS);
+    if (n >= 0) return { link: part[n].link, title: infos[n].title };
+  }
+  return null;
 }

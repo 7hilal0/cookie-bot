@@ -106,7 +106,7 @@ async function start(m, room) {
 export async function resolveSong({ link, name }) {
   if (!link) {
     const hit = await searchSong(name);
-    return hit ? { track: hit } : { no: 'ما لقيت هذي الأغنية في ساوند كلاود 🔍 جرب تكتب اسمها مع اسم الفنان' };
+    return hit ? { track: hit } : { no: 'ما لقيت نسخة تشتغل من هذي الأغنية في ساوند كلاود 🔍 جرب تكتب اسمها مع اسم الفنان' };
   }
   let info;
   try {
@@ -114,6 +114,7 @@ export async function resolveSong({ link, name }) {
   } catch (e) {
     console.warn('[music] link:', e.kind, e.message);
     if (e.kind === 'gone') return { no: 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' };
+    if (e.kind === 'drm') return { no: 'هذي النسخة محمية وما أقدر أشغّلها 🔒 جرب `*شغل` مع اسم الأغنية، وأدور لك نسخة ثانية' };
     if (!isYouTube(link)) return { no: 'ما قدرت أفتح الرابط 😕 تأكد منه وجرب مرة ثانية' };
     // يوتيوب يحظر السيرفر: ناخذ اسم المقطع وندور نفس الأغنية في ساوند كلاود
     const yt = await youtubeTitle(link);
@@ -121,8 +122,9 @@ export async function resolveSong({ link, name }) {
     const hit = (await searchSong(yt.title)) ?? (await searchSong(`${yt.author} ${yt.title}`));
     return hit
       ? { track: hit, say: `يوتيوب رافض يعطيني الصوت، فلقيت لك أقرب نسخة في ساوند كلاود: **${hit.title}** 🎵` }
-      : { no: 'يوتيوب رافض يعطيني الصوت، وما لقيت الأغنية في ساوند كلاود 😕 ارفعها كملف مع `*شغل`' };
+      : { no: 'يوتيوب رافض يعطيني الصوت، وما لقيت نسخة تشتغل في ساوند كلاود 😕 ارفعها كملف مع `*شغل`' };
   }
+  if (info.preview) return { no: 'هذا الرابط يعطيني أول 30 ثانية بس 🔒 جرب `*شغل` مع اسم الأغنية' };
   if (info.live) return { no: 'ما أقدر أشغّل البث المباشر 📡' };
   if (info.seconds > MAX_SECONDS) return { no: 'المقطع طويل، الحد ساعتين ⏳' };
   return { track: { link, title: info.title } };
