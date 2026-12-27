@@ -132,7 +132,7 @@ export async function searchSong(name) {
     const part = list.slice(k, k + 3);
     const infos = await Promise.all(part.map((r) => linkInfo(r.link).catch((e) => { console.warn('[music] skip:', r.link, e.kind); return null; })));
     const n = infos.findIndex((x) => x && !x.live && !x.preview && x.seconds <= MAX_SECONDS);
-    if (n >= 0) return { link: part[n].link, title: infos[n].title };
+    if (n >= 0) return { link: part[n].link, title: infos[n].title, seconds: infos[n].seconds };
   }
   return null;
 }

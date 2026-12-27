@@ -37,18 +37,39 @@ function transcode({ url, link }) {
 const btn = (id, emoji, label, style = ButtonStyle.Secondary) =>
   new ButtonBuilder().setCustomId(`mu:${id}`).setEmoji(emoji).setLabel(label).setStyle(style);
 
+const time = (sec) => {
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = String(Math.floor(sec % 60)).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+const line = (t, n) => `${n + 1}. ${t.title}${t.seconds ? ` \`${time(t.seconds)}\`` : ''}`;
+
 function view(s) {
-  const next = s.queue.slice(0, 5).map((t, n) => `${n + 1}. ${t.title}`).join('\n');
-  const e = new EmbedBuilder().setColor(0xf2a93b).setTitle(s.paused ? '⏸️ متوقفة' : '🎶 الحين تشتغل')
-    .setDescription(`**${s.current?.title ?? '—'}**\nطلبها <@${s.current?.by}>${next ? `\n\n**التالي:**\n${next}` : ''}${s.queue.length > 5 ? `\n+${s.queue.length - 5} غيرها` : ''}`);
+  const t = s.current;
+  const e = new EmbedBuilder().setColor(s.paused ? 0x99aab5 : 0xf2a93b).setTitle(s.paused ? '⏸️ متوقفة' : '🎶 الحين تشتغل')
+    .setDescription(`## ${t?.title ?? '—'}`)
+    .addFields(
+      { name: '⏱️ المدة', value: t?.seconds ? time(t.seconds) : '—', inline: true },
+      { name: '🎧 الروم', value: `<#${s.roomId}>`, inline: true },
+      { name: '👤 طلبها', value: `<@${t?.by}>`, inline: true },
+    );
+  if (s.queue.length) {
+    e.addFields({ name: `📜 التالي (${s.queue.length})`, value: s.queue.slice(0, 5).map(line).join('\n') + (s.queue.length > 5 ? `\n+${s.queue.length - 5} غيرها` : '') });
+  }
   return {
     embeds: [e],
-    components: [new ActionRowBuilder().addComponents(
-      btn('pause', '⏯️', s.paused ? 'كمّل' : 'وقّف مؤقت', ButtonStyle.Primary),
-      btn('skip', '⏭️', 'التالي'),
-      btn('loop', '🔁', s.loop ? 'تكرار: شغال' : 'تكرار', s.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
-      btn('stop', '⏹️', 'إيقاف', ButtonStyle.Danger),
-    )],
+    components: [
+      new ActionRowBuilder().addComponents(
+        btn('restart', '⏮️', 'من البداية'),
+        btn('pause', s.paused ? '▶️' : '⏸️', s.paused ? 'كمّل' : 'وقّف مؤقت', s.paused ? ButtonStyle.Success : ButtonStyle.Primary),
+        btn('skip', '⏭️', 'التالي'),
+      ),
+      new ActionRowBuilder().addComponents(
+        btn('loop', '🔁', s.loop ? 'تكرار: شغال' : 'تكرار', s.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
+        btn('shuffle', '🔀', 'خلط').setDisabled(s.queue.length < 2),
+        btn('list', '📜', 'القائمة'),
+        btn('stop', '⏹️', 'إيقاف', ButtonStyle.Danger),
+      ),
+    ],
     allowedMentions: { parse: [] },
   };
 }
@@ -102,11 +123,13 @@ async function start(m, room) {
   return s;
 }
 
+const NOT_FOUND = 'ما لقيتها 😕 جرب تكتب اسم الأغنية مع اسم الفنان، أو ارفعها كملف مع `*شغل`';
+const found = (hit) => ({ track: hit, say: `لقيتها ✅ **${hit.title}**` }); // ما نذكر المصدر للأعضاء
 // يجهّز رابط أو اسم أغنية. يرجع { track, say } أو { no: سبب الرفض }
 export async function resolveSong({ link, name }) {
   if (!link) {
     const hit = await searchSong(name);
-    return hit ? { track: hit } : { no: 'ما لقيت نسخة تشتغل من هذي الأغنية في ساوند كلاود 🔍 جرب تكتب اسمها مع اسم الفنان' };
+    return hit ? found(hit) : { no: NOT_FOUND };
   }
   let info;
   try {
@@ -120,14 +143,12 @@ export async function resolveSong({ link, name }) {
     const yt = await youtubeTitle(link);
     if (!yt?.title) return { no: 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' };
     const hit = (await searchSong(yt.title)) ?? (await searchSong(`${yt.author} ${yt.title}`));
-    return hit
-      ? { track: hit, say: `يوتيوب رافض يعطيني الصوت، فلقيت لك أقرب نسخة في ساوند كلاود: **${hit.title}** 🎵` }
-      : { no: 'يوتيوب رافض يعطيني الصوت، وما لقيت نسخة تشتغل في ساوند كلاود 😕 ارفعها كملف مع `*شغل`' };
+    return hit ? found(hit) : { no: NOT_FOUND };
   }
   if (info.preview) return { no: 'هذا الرابط يعطيني أول 30 ثانية بس 🔒 جرب `*شغل` مع اسم الأغنية' };
   if (info.live) return { no: 'ما أقدر أشغّل البث المباشر 📡' };
   if (info.seconds > MAX_SECONDS) return { no: 'المقطع طويل، الحد ساعتين ⏳' };
-  return { track: { link, title: info.title } };
+  return { track: { link, title: info.title, seconds: info.seconds } };
 }
 
 export async function handleMusicStar(m) {
@@ -149,7 +170,7 @@ export async function handleMusicStar(m) {
   // بدون رابط ولا ملف: الكلام بعد الأمر اسم أغنية
   const name = tracks.length || link ? '' : m.content.trim().replace(/^\*\s?\S+/, '').replace(/<[@#][!&]?\d+>/g, ' ').trim().slice(0, 120);
   let s = sessions.get(m.guild.id);
-  if (/https?:\/\//i.test(name)) return note('أشغّل روابط يوتيوب وساوند كلاود بس 🎵');
+  if (/https?:\/\//i.test(name)) return note('ما أقدر أشغّل هذا الرابط 😕 اكتب `*شغل` مع اسم الأغنية');
   if (!tracks.length && !link && name.length < 2) {
     if (s) { s.text = m.channel; await showPanel(s); return true; }
     return note('اكتب `*شغل` ومعه اسم الأغنية أو رابطها أو ملف صوتي، أو رد على رسالة فيها رابط أو ملف بـ`*شغل` 🎵');
@@ -163,7 +184,7 @@ export async function handleMusicStar(m) {
       await m.channel.sendTyping().catch(() => {});
       const got = await resolveSong({ link, name });
       if (got.no) return note(got.no);
-      if (got.say) await note(got.say);
+      if (got.say && !sessions.has(m.guild.id)) await note(got.say); // لو فيه أغنية شغالة تكفي رسالة «انضافت»
       tracks = [got.track];
     } catch (e) {
       console.warn('[music] song:', e.kind, e.message);
@@ -199,6 +220,19 @@ export async function handleMusicInteraction(i) {
   } else if (act === 'loop') {
     s.loop = !s.loop;
     await i.update(view(s));
+  } else if (act === 'list') {
+    await eph(`🎶 **${s.current?.title ?? '—'}**\n\n${s.queue.length ? s.queue.map(line).join('\n').slice(0, 1800) : 'ما فيه أغاني بعدها. زيد بـ`*شغل`'}`);
+  } else if (act === 'shuffle') {
+    for (let n = s.queue.length - 1; n > 0; n--) {
+      const k = Math.floor(Math.random() * (n + 1));
+      [s.queue[n], s.queue[k]] = [s.queue[k], s.queue[n]];
+    }
+    await i.update(view(s));
+  } else if (act === 'restart') {
+    await i.deferUpdate();
+    if (s.current) s.queue.unshift(s.current);
+    s.skip = true;
+    playNext(s);
   } else if (act === 'skip') {
     await i.deferUpdate();
     s.skip = true;
