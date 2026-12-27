@@ -1,0 +1,146 @@
+// مشغّل الأغاني: *شغل مع ملف صوتي (أو رد على رسالة فيها ملف) — ولوحة تحكم
+import { spawn } from 'node:child_process';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from 'discord.js';
+import { createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType, VoiceConnectionStatus } from '@discordjs/voice';
+import { joinFor, goHome, musicBusy } from './voice.js';
+
+const MAX_QUEUE = 25;
+const sessions = new Map(); // guildId -> session
+
+// ملفات ديسكورد بس (ما نفتح روابط من برا)
+export function audioTracks(msg) {
+  return [...(msg?.attachments?.values?.() ?? [])]
+    .filter((a) => (/^audio\//.test(a.contentType ?? '') || /\.(mp3|ogg|wav|m4a|flac|opus|aac)$/i.test(a.name ?? '')) &&
+      /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//.test(a.url))
+    .map((a) => ({ url: a.url, title: String(a.title || a.name || 'مقطع').replace(/[*_`~|<>@]/g, ' ').slice(0, 80) }));
+}
+
+function transcode(url) {
+  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'https,tls,tcp,crypto',
+    '-i', url, '-vn', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k', '-f', 'ogg', 'pipe:1'],
+  { stdio: ['ignore', 'pipe', 'pipe'] });
+  ff.on('error', (e) => { console.warn('[music] ffmpeg:', e.message); ff.stdout.destroy(); });
+  ff.stderr.on('data', (d) => console.warn('[music] ffmpeg:', String(d).slice(0, 200)));
+  return ff;
+}
+
+const btn = (id, emoji, label, style = ButtonStyle.Secondary) =>
+  new ButtonBuilder().setCustomId(`mu:${id}`).setEmoji(emoji).setLabel(label).setStyle(style);
+
+function view(s) {
+  const next = s.queue.slice(0, 5).map((t, n) => `${n + 1}. ${t.title}`).join('\n');
+  const e = new EmbedBuilder().setColor(0xf2a93b).setTitle(s.paused ? '⏸️ متوقفة' : '🎶 الحين تشتغل')
+    .setDescription(`**${s.current?.title ?? '—'}**\nطلبها <@${s.current?.by}>${next ? `\n\n**التالي:**\n${next}` : ''}${s.queue.length > 5 ? `\n+${s.queue.length - 5} غيرها` : ''}`);
+  return {
+    embeds: [e],
+    components: [new ActionRowBuilder().addComponents(
+      btn('pause', '⏯️', s.paused ? 'كمّل' : 'وقّف مؤقت', ButtonStyle.Primary),
+      btn('skip', '⏭️', 'التالي'),
+      btn('loop', '🔁', s.loop ? 'تكرار: شغال' : 'تكرار', s.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
+      btn('stop', '⏹️', 'إيقاف', ButtonStyle.Danger),
+    )],
+    allowedMentions: { parse: [] },
+  };
+}
+
+async function showPanel(s) {
+  await s.message?.delete().catch(() => {});
+  s.message = await s.text.send(view(s)).catch(() => null);
+}
+
+function playNext(s) {
+  s.ff?.kill('SIGKILL');
+  s.current = s.loop && s.current && !s.skip ? s.current : s.queue.shift();
+  s.skip = false;
+  s.paused = false;
+  if (!s.current) return end(s, '✅ خلصت القائمة');
+  s.ff = transcode(s.current.url);
+  s.player.play(createAudioResource(s.ff.stdout, { inputType: StreamType.OggOpus }));
+  showPanel(s).catch(() => {});
+}
+
+function end(s, why) {
+  if (s.done) return;
+  s.done = true;
+  sessions.delete(s.guild.id);
+  musicBusy.delete(s.guild.id);
+  s.ff?.kill('SIGKILL');
+  s.player.stop(true);
+  s.sub?.unsubscribe();
+  s.message?.edit({ content: why, embeds: [], components: [] }).catch(() => {});
+  goHome(s.guild);
+}
+
+async function start(m, room) {
+  const guild = m.guild;
+  musicBusy.add(guild.id);
+  let conn;
+  try { conn = await joinFor(room); } catch (e) { musicBusy.delete(guild.id); throw e; }
+  const s = { guild, roomId: room.id, text: m.channel, queue: [], player: createAudioPlayer(), loop: false };
+  s.sub = conn.subscribe(s.player);
+  s.player.on(AudioPlayerStatus.Idle, (old) => {
+    if (s.done) return;
+    if ((old?.resource?.playbackDuration ?? 0) < 500) s.skip = true; // ملف خربان: لا تكرره للأبد
+    playNext(s);
+  });
+  s.player.on('error', (e) => { console.warn('[music]', e.message); s.skip = true; }); // بعدها يجي Idle
+  conn.on(VoiceConnectionStatus.Destroyed, () => end(s, '⏹️ طلعت من الروم'));
+  sessions.set(guild.id, s);
+  return s;
+}
+
+export async function handleMusicStar(m) {
+  if (!m.guild || m.author.bot) return false;
+  const cmd = /^\*\s?(شغل|شغلي|اغاني|أغاني|موسيقى|موسيقا)(\s|$)/.exec(m.content.trim())?.[1];
+  if (!cmd) return false;
+  const note = async (content) => {
+    await m.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
+    return true;
+  };
+  const room = m.member?.voice?.channel;
+  let s = sessions.get(m.guild.id);
+  let tracks = audioTracks(m);
+  if (!tracks.length && m.reference?.messageId) tracks = audioTracks(await m.fetchReference().catch(() => null));
+  if (!tracks.length) {
+    if (s) { s.text = m.channel; await showPanel(s); return true; }
+    return note('ارفع ملف صوتي واكتب معه `*شغل`، أو رد على رسالة فيها ملف بـ`*شغل` 🎵');
+  }
+  if (!room) return note('ادخل روم صوتي أول 🎧');
+  if (s && s.roomId !== room.id) return note(`أنا أشغّل الحين في <#${s.roomId}> 🎶`);
+  if (!s) {
+    if (!room.joinable || !room.speakable) return note('ما أقدر أدخل أو أتكلم في رومك 🔒');
+    s = await start(m, room).catch((e) => { console.warn('[music] join:', e?.message ?? e); return null; });
+    if (!s) return note('ما قدرت أدخل الروم 😕 جرّب مرة ثانية');
+  }
+  const free = Math.max(0, MAX_QUEUE - s.queue.length);
+  if (!free) return note(`القائمة مليانة (${MAX_QUEUE}) 📚`);
+  s.queue.push(...tracks.slice(0, free).map((t) => ({ ...t, by: m.author.id })));
+  if (!s.current) playNext(s);
+  else { await note(`➕ انضافت للقائمة: **${tracks[0].title}**`); await showPanel(s); }
+  return true;
+}
+
+export async function handleMusicInteraction(i) {
+  if (!i.isButton?.() || !i.customId.startsWith('mu:')) return false;
+  const eph = (content) => i.reply({ content, flags: MessageFlags.Ephemeral });
+  const s = sessions.get(i.guild.id);
+  if (!s) { await eph('ما فيه شي شغال 🔇'); return true; }
+  if (i.member?.voice?.channelId !== s.roomId) { await eph('لازم تكون معي في الروم 🎧'); return true; }
+  const act = i.customId.slice(3);
+  if (act === 'pause') {
+    s.paused = !s.paused;
+    if (s.paused) s.player.pause(); else s.player.unpause();
+    await i.update(view(s));
+  } else if (act === 'loop') {
+    s.loop = !s.loop;
+    await i.update(view(s));
+  } else if (act === 'skip') {
+    await i.deferUpdate();
+    s.skip = true;
+    playNext(s);
+  } else {
+    await i.deferUpdate();
+    end(s, `⏹️ وقفها <@${i.user.id}>`);
+  }
+  return true;
+}

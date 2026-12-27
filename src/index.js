@@ -5,7 +5,7 @@ import { handleWhisperInteraction, sendWhisperInterface } from './whisper.js';
 import { handleVoiceCommand, restoreVoice, speakInVoice } from './voice.js';
 import { setupCsEmoji } from './cs-emoji.js';
 import { gifEnabled, searchGif } from './gif.js';
-import { handleEconomyInteraction, handleXp } from './economy.js';
+import { handleEconomyInteraction, handleXp, taxOnPlay } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
 import { startWeb } from './web.js';
@@ -14,6 +14,7 @@ import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './
 import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
 import { handleModStar, handleModInteraction, startMod } from './mod.js';
+import { handleMusicStar, handleMusicInteraction } from './music.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
@@ -104,9 +105,13 @@ client.on(Events.InteractionCreate, async (i) => {
   if (await handleRulesInteraction(i)) return;
   if (await handleModeration(i)) return;
   if (await handleModInteraction(i)) return;
+  if (await handleMusicInteraction(i)) return;
   if (await handleColorsInteraction(i)) return;
   if (await handleEconomyInteraction(i)) return;
-  if (await handleGamesInteraction(i)) return;
+  if (await handleGamesInteraction(i)) {
+    taxOnPlay(i.guild, i.user.id, i.channel).catch((e) => console.warn('[tax]', e?.message ?? e));
+    return;
+  }
   if (await handleWhisperInteraction(i)) return;
   if (!i.isChatInputCommand()) return;
   try {
@@ -151,8 +156,13 @@ client.on(Events.MessageCreate, async (m) => {
   handleXp(m).catch((e) => console.warn('[xp]', e?.message ?? e));
   // أوامر الإشراف بالنجمة (*باند *تايم ...)
   if (await handleModStar(m).catch((e) => { console.warn('[mod]', e?.message ?? e); return true; })) return;
+  // مشغّل الأغاني (*شغل)
+  if (await handleMusicStar(m).catch((e) => { console.warn('[music]', e?.message ?? e); return true; })) return;
   // اختصارات الألعاب بالنجمة (*نرد ...)
-  if (await handleShortcut(m, handleGamesInteraction).catch((e) => { console.warn('[shortcut]', e?.message ?? e); return true; })) return;
+  if (await handleShortcut(m, handleGamesInteraction).catch((e) => { console.warn('[shortcut]', e?.message ?? e); return true; })) {
+    if (!/^\*\s?اختصارات/.test(m.content.trim())) taxOnPlay(m.guild, m.author.id, m.channel).catch((e) => console.warn('[tax]', e?.message ?? e));
+    return;
+  }
 
   // وضع التعلم: رسائل بابا في القناة تُعتبر إجابات
   const key = `${m.channelId}:${m.author.id}`;

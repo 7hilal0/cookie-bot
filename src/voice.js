@@ -72,8 +72,33 @@ function scheduleRejoin(guild) {
 const queue = new Map(); // guildId -> آخر كلام في الطابور
 const leaveTimers = new Map();
 
+export const musicBusy = new Set(); // سيرفرات تشتغل فيها أغاني الحين
+
+export async function joinFor(channel) {
+  const { guild } = channel;
+  clearTimeout(leaveTimers.get(guild.id));
+  const conn = getVoiceConnection(guild.id);
+  if (conn?.joinConfig.channelId === channel.id && !conn.joinConfig.selfMute) {
+    await entersState(conn, VoiceConnectionStatus.Ready, 10_000);
+    return conn;
+  }
+  return connect(guild, channel.id);
+}
+
+// بعد الأغاني: ترجع لروم /تعال، أو تطلع بعد دقيقة هدوء
+export function goHome(guild, from = getVoiceConnection(guild.id)?.joinConfig.channelId) {
+  clearTimeout(leaveTimers.get(guild.id));
+  if (desired[guild.id] && desired[guild.id] === from) return;
+  leaveTimers.set(guild.id, setTimeout(() => {
+    if (musicBusy.has(guild.id)) return;
+    if (desired[guild.id]) connect(guild, desired[guild.id]).catch(() => scheduleRejoin(guild));
+    else getVoiceConnection(guild.id)?.destroy();
+  }, 60_000));
+}
+
 export function speakInVoice(channel, ogg) {
   const { guild } = channel;
+  if (musicBusy.has(guild.id)) return Promise.reject(new Error('music playing')); // ترسل فويس بدلها
   const run = async () => {
     clearTimeout(leaveTimers.get(guild.id));
     try {
@@ -94,13 +119,7 @@ export function speakInVoice(channel, ogg) {
         player.stop(true);
       }
     } finally {
-      const home = desired[guild.id];
-      if (home !== channel.id) {
-        leaveTimers.set(guild.id, setTimeout(() => {
-          if (desired[guild.id]) connect(guild, desired[guild.id]).catch(() => scheduleRejoin(guild));
-          else getVoiceConnection(guild.id)?.destroy();
-        }, 60_000));
-      }
+      goHome(guild, channel.id);
     }
   };
   const next = (queue.get(guild.id) ?? Promise.resolve()).catch(() => {}).then(run);

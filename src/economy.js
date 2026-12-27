@@ -37,6 +37,28 @@ export const getStats = (gid, uid) => {
   return { coins: u?.coins ?? 0, wins: u?.wins ?? 0 };
 };
 
+// ===== خصم عشوائي 💸: احتمال صغير وقت اللعب بس =====
+const TAX = { chance: 0.01, minCoins: 200, pct: [0.01, 0.10], max: 1000, gap: 6 * 3600_000 };
+const TAX_REASONS = ['ضريبة الكوكز 🧾', 'كوكي جاعت وأكلت منها 🍪', 'طاحت من جيبك 🕳️', 'فاتورة كهرباء كوكي 💡', 'قط الشارع خطفها 🐈'];
+export function randomTax(u, now = Date.now(), rand = Math.random) {
+  if (u.coins < TAX.minCoins || now - (u.taxAt ?? 0) < TAX.gap || rand() >= TAX.chance) return 0;
+  const amt = Math.min(TAX.max, Math.max(1, Math.round(u.coins * (TAX.pct[0] + rand() * (TAX.pct[1] - TAX.pct[0])))));
+  u.coins -= amt;
+  u.taxAt = now;
+  return amt;
+}
+
+export async function taxOnPlay(guild, uid, channel) {
+  if (!guild || !channel) return;
+  const user = U(G(guild.id), uid);
+  const lost = randomTax(user);
+  if (!lost) return;
+  save();
+  const why = TAX_REASONS[Math.floor(Math.random() * TAX_REASONS.length)];
+  await channel.send({ content: `💸 <@${uid}> ${why}\nانخصم منك **${fmt(lost)}** • رصيدك الآن: ${fmt(user.coins)}`, allowedMentions: { parse: [] } });
+  await announce(channel, await syncTop(guild));
+}
+
 // ===== اللفلات ⭐ =====
 export async function handleXp(m) {
   if (!m.guild || m.author.bot || (m.type !== 0 && m.type !== 19)) return;
