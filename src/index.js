@@ -8,14 +8,13 @@ import { gifEnabled, searchGif } from './gif.js';
 import { handleEconomyInteraction, handleXp, taxOnPlay } from './economy.js';
 import { handleGamesInteraction } from './games.js';
 import { handleHelp } from './help.js';
-import { openStream } from './ytdl.js';
 import { startWeb } from './web.js';
 import { makeArcadeBridge } from './chess-invite.js';
 import { handleMemberAdd, handleWelcomeInteraction, startBatchWelcome } from './welcome.js';
 import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
 import { handleModStar, handleModInteraction, startMod } from './mod.js';
-import { handleMusicStar, handleMusicInteraction, resolveSong } from './music.js';
+import { handleMusicStar, handleMusicInteraction } from './music.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
@@ -95,7 +94,6 @@ client.once(Events.ClientReady, async (c) => {
     await setupCsEmoji(c);
     if (gifEnabled()) console.log('[gif] test:', (await searchGif('hello')) ?? 'لا نتيجة');
     await restoreVoice(c);
-    for (const q of [{ link: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, { link: 'https://youtu.be/kJQP7kiw5Fk' }, { name: 'محمد عبده الاماكن' }, { name: 'zzqxv kkjw pplm' }]) resolveSong(q).then((r) => { console.log('[song] test', JSON.stringify(q), JSON.stringify(r)); if (r.track) { let n = 0; const p = openStream(r.track.link); p.stdout.on('data', (d) => { n += d.length; }); p.on('close', (c) => console.log('[song] bytes', r.track.title, n, 'exit', c)); } }, (e) => console.warn('[song] test fail', JSON.stringify(q), e.message));
   } catch (err) {
     console.error('فشل تسجيل الأوامر:', err);
   }

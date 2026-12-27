@@ -90,7 +90,10 @@ async function start(m, room) {
   s.sub = conn.subscribe(s.player);
   s.player.on(AudioPlayerStatus.Idle, (old) => {
     if (s.done) return;
-    if ((old?.resource?.playbackDuration ?? 0) < 500) s.skip = true; // ملف خربان: لا تكرره للأبد
+    if ((old?.resource?.playbackDuration ?? 0) < 500) { // ملف خربان أو رابط انرفض: لا تكرره للأبد
+      s.skip = true;
+      if (s.current) s.text.send({ content: `ما قدرت أشغّل **${s.current.title}** 😕`, allowedMentions: { parse: [] } }).catch(() => {});
+    }
     playNext(s);
   });
   s.player.on('error', (e) => { console.warn('[music]', e.message); s.skip = true; }); // بعدها يجي Idle
