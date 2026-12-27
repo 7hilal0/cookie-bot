@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from 'discord.js';
 import { createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType, VoiceConnectionStatus } from '@discordjs/voice';
 import { joinFor, goHome, musicBusy } from './voice.js';
-import { linkInfo, mediaLink, openStream, MAX_SECONDS } from './ytdl.js';
+import { isYouTube, linkInfo, mediaLink, openStream, searchSong, youtubeTitle, MAX_SECONDS } from './ytdl.js';
 
 const MAX_QUEUE = 25;
 const sessions = new Map(); // guildId -> session
@@ -99,6 +99,32 @@ async function start(m, room) {
   return s;
 }
 
+// يجهّز رابط أو اسم أغنية. يرجع { track, say } أو { no: سبب الرفض }
+export async function resolveSong({ link, name }) {
+  if (!link) {
+    const hit = await searchSong(name);
+    return hit ? { track: hit } : { no: 'ما لقيت هذي الأغنية في ساوند كلاود 🔍 جرب تكتب اسمها مع اسم الفنان' };
+  }
+  let info;
+  try {
+    info = await linkInfo(link);
+  } catch (e) {
+    console.warn('[music] link:', e.kind, e.message);
+    if (e.kind === 'gone') return { no: 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' };
+    if (!isYouTube(link)) return { no: 'ما قدرت أفتح الرابط 😕 تأكد منه وجرب مرة ثانية' };
+    // يوتيوب يحظر السيرفر: ناخذ اسم المقطع وندور نفس الأغنية في ساوند كلاود
+    const yt = await youtubeTitle(link);
+    if (!yt?.title) return { no: 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' };
+    const hit = (await searchSong(yt.title)) ?? (await searchSong(`${yt.author} ${yt.title}`));
+    return hit
+      ? { track: hit, say: `يوتيوب رافض يعطيني الصوت، فلقيت لك أقرب نسخة في ساوند كلاود: **${hit.title}** 🎵` }
+      : { no: 'يوتيوب رافض يعطيني الصوت، وما لقيت الأغنية في ساوند كلاود 😕 ارفعها كملف مع `*شغل`' };
+  }
+  if (info.live) return { no: 'ما أقدر أشغّل البث المباشر 📡' };
+  if (info.seconds > MAX_SECONDS) return { no: 'المقطع طويل، الحد ساعتين ⏳' };
+  return { track: { link, title: info.title } };
+}
+
 export async function handleMusicStar(m) {
   if (!m.guild || m.author.bot) return false;
   const cmd = /^\*\s?(شغل|شغلي|اغاني|أغاني|موسيقى|موسيقا)(\s|$)/.exec(m.content.trim())?.[1];
@@ -115,27 +141,28 @@ export async function handleMusicStar(m) {
     tracks = audioTracks(ref);
     if (!tracks.length) link = mediaLink(ref?.content);
   }
+  // بدون رابط ولا ملف: الكلام بعد الأمر اسم أغنية
+  const name = tracks.length || link ? '' : m.content.trim().replace(/^\*\s?\S+/, '').replace(/<[@#][!&]?\d+>/g, ' ').trim().slice(0, 120);
   let s = sessions.get(m.guild.id);
-  if (!tracks.length && !link) {
-    if (/https?:\/\//i.test(m.content)) return note('أشغّل روابط ساوند كلاود بس 🎵');
+  if (/https?:\/\//i.test(name)) return note('أشغّل روابط يوتيوب وساوند كلاود بس 🎵');
+  if (!tracks.length && !link && name.length < 2) {
     if (s) { s.text = m.channel; await showPanel(s); return true; }
-    return note('اكتب `*شغل` ومعه رابط ساوند كلاود أو ملف صوتي، أو رد على رسالة فيها واحد منهم بـ`*شغل` 🎵');
+    return note('اكتب `*شغل` ومعه اسم الأغنية أو رابطها أو ملف صوتي، أو رد على رسالة فيها رابط أو ملف بـ`*شغل` 🎵');
   }
   if (!room) return note('ادخل روم صوتي أول 🎧');
-  if (link) {
-    if (loading.has(m.author.id)) return note('لسا أجهز رابطك الأول ⏳');
-    if (loading.size >= 3) return note('عندي روابط كثيرة الحين، جرب بعد شوي ⏳');
+  if (link || name) {
+    if (loading.has(m.author.id)) return note('لسا أجهز طلبك الأول ⏳');
+    if (loading.size >= 3) return note('عندي طلبات كثيرة الحين، جرب بعد شوي ⏳');
     loading.add(m.author.id);
     try {
       await m.channel.sendTyping().catch(() => {});
-      const info = await linkInfo(link);
-      if (info.live) return note('ما أقدر أشغّل البث المباشر 📡');
-      if (info.seconds > MAX_SECONDS) return note('المقطع طويل، الحد ساعتين ⏳');
-      tracks = [{ link, title: info.title }];
+      const got = await resolveSong({ link, name });
+      if (got.no) return note(got.no);
+      if (got.say) await note(got.say);
+      tracks = [got.track];
     } catch (e) {
-      console.warn('[music] link:', e.kind, e.message);
-      return note(e.kind === 'blocked' ? 'الموقع حاظر سيرفري ورافض يعطيني الصوت 😕 جرب رابط ساوند كلاود، أو ارفع الأغنية كملف مع `*شغل`'
-        : e.kind === 'gone' ? 'هذا المقطع خاص أو محذوف أو مقيّد 🔒' : 'ما قدرت أفتح الرابط 😕 تأكد منه وجرب مرة ثانية');
+      console.warn('[music] song:', e.kind, e.message);
+      return note('ما قدرت أجيب الأغنية 😕 جرب مرة ثانية');
     } finally { loading.delete(m.author.id); }
     s = sessions.get(m.guild.id); // ممكن تغيّر الوضع وإحنا ننتظر
   }

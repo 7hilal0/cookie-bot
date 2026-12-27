@@ -12,7 +12,7 @@ const REFRESH_MS = 3 * 24 * 3600_000;
 export const MAX_SECONDS = 2 * 3600;
 
 // مواقع محددة بس: ما نخلي أحد يفتح روابط عشوائية من سيرفر كوكي
-const HOSTS = /^(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be|soundcloud\.com)$/i;
+const HOSTS = /^(?:(?:www|m|music|on)\.)?(?:youtube\.com|youtu\.be|soundcloud\.com)$/i;
 export function mediaLink(text) {
   for (const [raw] of String(text ?? '').matchAll(/https?:\/\/[^\s<>|]+/gi)) {
     try {
@@ -57,25 +57,76 @@ export function openStream(link) {
   return spawn(BIN, [...ARGS, '-o', '-', '--', link], { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-// يرجع { title, seconds, live } أو يرمي خطأ فيه kind
-export async function linkInfo(link) {
+const cleanTitle = (t) => String(t ?? 'مقطع').replace(/[*_`~|<>@]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+// يشغّل yt-dlp ويرجع سطور JSON، أو يرمي خطأ فيه kind
+async function run(args) {
   await ensureBin();
   return new Promise((resolve, reject) => {
-    const p = spawn(BIN, [...ARGS, '--print', '%(.{title,duration,is_live})j', '--', link], { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(BIN, args, { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), 40_000);
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
     p.on('error', (e) => { clearTimeout(t); reject(e); });
-    p.on('close', () => {
+    p.on('close', (code) => {
       clearTimeout(t);
-      try {
-        const j = JSON.parse(out.trim().split('\n')[0]);
-        return resolve({ title: String(j.title ?? 'مقطع').replace(/[*_`~|<>@]/g, ' ').slice(0, 80), seconds: Number(j.duration) || 0, live: Boolean(j.is_live) });
-      } catch {}
+      const rows = out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      if (rows.length || code === 0) return resolve(rows);
       const e = new Error(err.trim().slice(-300) || 'انتهى الوقت');
       e.kind = /not a bot|\b429\b|\b403\b/i.test(err) ? 'blocked' : /private|unavailable|removed|copyright|age|country/i.test(err) ? 'gone' : 'fail';
       reject(e);
     });
   });
+}
+
+// يرجع { title, seconds, live } أو يرمي خطأ فيه kind
+export async function linkInfo(link) {
+  const [j] = await run([...ARGS, '--print', '%(.{title,duration,is_live})j', '--', link]);
+  if (!j) throw Object.assign(new Error('ما فيه مقطع'), { kind: 'gone' });
+  return { title: cleanTitle(j.title), seconds: Number(j.duration) || 0, live: Boolean(j.is_live) };
+}
+
+export const isYouTube = (link) => /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(link).hostname);
+
+// اسم مقطع يوتيوب من خدمة oEmbed الرسمية (تشتغل حتى لو رفض يعطينا الصوت). null لو خاص أو محذوف
+export async function youtubeTitle(link) {
+  const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`, { signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) return null;
+  const j = await r.json();
+  return { title: String(j.title ?? ''), author: String(j.author_name ?? '').replace(/\s*-\s*Topic$|VEVO$/i, '') };
+}
+
+const words = (t) => [...new Set(String(t).normalize('NFKC').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه')
+  .match(/[\p{L}\p{N}]+/gu) ?? [])];
+// يشيل الزوائد من عنوان يوتيوب: (Official Video) [4K] ...
+export const songName = (t) => {
+  const s = String(t).replace(/[([{][^)\]}]*(official|video|audio|lyrics?|clip|hd|4k|كليب|كلمات|حصري|فيديو|رسمي)[^)\]}]*[)\]}]/gi, ' ')
+    .replace(/\b(official|music video|lyrics?|video ?clip|audio)\b|فيديو كليب|حصرياً?/gi, ' ').replace(/\s+/g, ' ').trim();
+  return (s || String(t)).slice(0, 120);
+};
+// أقرب نتيجة: كم كلمة من الاسم المطلوب موجودة فيها. أقل من النصف = مو هي
+export function bestMatch(name, rows, min = 0.5) {
+  const want = words(name);
+  let best = null;
+  for (const r of rows) {
+    const have = new Set(words(`${r.title} ${r.uploader ?? ''}`));
+    const score = want.length ? want.filter((w) => have.has(w)).length / want.length : 0;
+    // الكلمات الزايدة (ريمكس، كفر، نايتكور...) تنزّل النتيجة شوي، فالأصلية تفوز
+    const extra = words(r.title).filter((w) => !want.includes(w)).length;
+    const rank = score - Math.min(0.3, extra * 0.04);
+    if (score >= min && rank > (best?.rank ?? -1)) best = { ...r, rank };
+  }
+  return best;
+}
+
+// يدور أغنية بالاسم في ساوند كلاود. يرجع { link, title } أو null
+export async function searchSong(name) {
+  const q = songName(name).replace(/[\r\n]+/g, ' ');
+  const rows = await run(['--ignore-config', '--no-warnings', '--no-cache-dir', '--socket-timeout', '15', '--flat-playlist',
+    '--print', '%(.{title,uploader,url,webpage_url,duration})j', '--', `scsearch8:${q}`]);
+  const ok = rows.map((r) => ({ ...r, link: mediaLink(r.webpage_url) ?? mediaLink(r.url) }))
+    .filter((r) => r.link && r.title && !(r.duration > MAX_SECONDS));
+  const hit = bestMatch(q, ok);
+  return hit && { link: hit.link, title: cleanTitle(hit.title) };
 }
