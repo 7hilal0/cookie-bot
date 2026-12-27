@@ -65,7 +65,7 @@ const replySchema = (mom) => ({
   propertyOrdering: ['reply', 'gif', 'mood_change', 'facts', ...(mom ? ['asked', 'mom_terms'] : [])],
 });
 
-async function askGemini(system, msgs, json = false, model = GEMINI_MODEL, maxTokens = 1000) {
+async function askGemini(system, msgs, json = false, model = GEMINI_MODEL) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -77,7 +77,7 @@ async function askGemini(system, msgs, json = false, model = GEMINI_MODEL, maxTo
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }],
         })),
-        generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json', responseSchema: replySchema(json === 'mom') } : {}) },
+        generationConfig: { maxOutputTokens: 1000, ...(json ? { responseMimeType: 'application/json', responseSchema: replySchema(json === 'mom') } : {}) },
       }),
     }
   );
@@ -179,23 +179,21 @@ async function askSpare(system, msgs, json) {
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
 // json: false نص عادي، true رد JSON، 'mom' رد JSON مع حقول ماما
 // يعيد المحاولة عند ضغط/تعطل مؤقت من الخدمة (503 وأخواتها)
-// spare: false = لا يستخدم الاحتياطي (حصته قليلة ونخليها للسوالف)
-export async function generate(system, msgs, json = false, { spare: useSpare = true, maxTokens } = {}) {
+export async function generate(system, msgs, json = false) {
   const delays = [2000, 5000];
   for (let attempt = 0; ; attempt++) {
     // في آخر محاولة نجرب النموذج الاحتياطي إن وُجد
     const model = attempt === delays.length && GEMINI_FALLBACK_MODEL ? GEMINI_FALLBACK_MODEL : GEMINI_MODEL;
     try {
-      return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json, model, maxTokens);
+      return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json, model);
     } catch (e) {
       const retryable = [429, 500, 502, 503, 504].includes(e?.status);
-      const spare = useSpare && retryable && PROVIDER !== 'claude' && spares().length > 0;
+      const spare = retryable && PROVIDER !== 'claude' && spares().length > 0;
       // 429 = الحصة خلصت: ما ننتظر، نروح للاحتياطي فوراً
       if (spare && (e.status === 429 || attempt >= delays.length)) {
         return askSpare(system, msgs, json).catch(() => { throw e; });
       }
-      // حصة خالصة وبدون احتياطي مسموح: الإعادة تضيّع طلبات بس
-      if (!retryable || attempt >= delays.length || (!useSpare && e.status === 429)) throw e;
+      if (!retryable || attempt >= delays.length) throw e;
       console.warn(`[ai] ${e.status}، إعادة المحاولة ${attempt + 1}...`);
       await new Promise((r) => setTimeout(r, delays[attempt]));
     }

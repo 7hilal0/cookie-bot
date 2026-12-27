@@ -12,7 +12,6 @@ import { renderGamesBanner } from './toppic.js';
 import { signToken, avatarPath, shopUrl } from './arcade-auth.js';
 import { handleSlots } from './slots.js';
 import { SYMBOLS } from './slot-core.js';
-import { generate } from './ai.js';
 
 // ===== الألعاب: حجرة ورقة مقص، إكس أو، خمّن الرقم، أسئلة =====
 // الفوز يعطي كوكز وانتصارات (ويحرّك رتبة بطل الألعاب)
@@ -201,40 +200,10 @@ function botMove(board) {
 }
 
 // ===================== أسئلة =====================
-const QUIZ = [
-  ['ما عاصمة اليابان؟', ['طوكيو', 'كيوتو', 'أوساكا', 'ناغويا'], 0],
-  ['كم عدد قارات العالم؟', ['5', '6', '7', '8'], 2],
-  ['ما أكبر كوكب في المجموعة الشمسية؟', ['زحل', 'المشتري', 'نبتون', 'الأرض'], 1],
-  ['ما أسرع حيوان بري؟', ['الأسد', 'الفهد', 'الحصان', 'النمر'], 1],
-  ['كم يساوي 12 × 12؟', ['124', '144', '132', '154'], 1],
-  ['ما الغاز الذي يحتاجه الإنسان للتنفس؟', ['النيتروجين', 'الهيدروجين', 'الأكسجين', 'الهيليوم'], 2],
-  ['ما أكبر محيط في العالم؟', ['الأطلسي', 'الهندي', 'المتجمد', 'الهادئ'], 3],
-  ['كم عدد أضلاع المسدس؟', ['5', '6', '7', '8'], 1],
-  ['ما اللون الناتج من خلط الأزرق والأصفر؟', ['الأخضر', 'البرتقالي', 'البنفسجي', 'الأحمر'], 0],
-  ['ما عاصمة المملكة العربية السعودية؟', ['جدة', 'الدمام', 'الرياض', 'مكة'], 2],
-  ['ما عاصمة الإمارات العربية المتحدة؟', ['دبي', 'أبوظبي', 'الشارقة', 'العين'], 1],
-  ['ما عاصمة قطر؟', ['الدوحة', 'الوكرة', 'الخور', 'الريان'], 0],
-  ['من مخترع المصباح الكهربائي المشهور؟', ['نيوتن', 'إديسون', 'أينشتاين', 'تسلا'], 1],
-  ['كم عدد ألوان قوس قزح؟', ['5', '6', '7', '9'], 2],
-  ['ما أصغر دولة في العالم مساحةً؟', ['موناكو', 'الفاتيكان', 'مالطا', 'سان مارينو'], 1],
-  ['ما الكوكب المعروف بالكوكب الأحمر؟', ['المريخ', 'الزهرة', 'عطارد', 'أورانوس'], 0],
-  ['ما عملة اليابان؟', ['الوون', 'اليوان', 'الين', 'الدولار'], 2],
-  ['ما أكبر حيوان في العالم؟', ['الفيل', 'الحوت الأزرق', 'القرش الأبيض', 'الزرافة'], 1],
-  ['كم دقيقة في الساعة؟', ['30', '50', '60', '100'], 2],
-  ['ما عاصمة فرنسا؟', ['ليون', 'مرسيليا', 'نيس', 'باريس'], 3],
-  ['ما اللغة الرسمية في البرازيل؟', ['الإسبانية', 'البرتغالية', 'الإنجليزية', 'الفرنسية'], 1],
-  ['أي عنصر رمزه الكيميائي Au؟', ['الفضة', 'الذهب', 'النحاس', 'الحديد'], 1],
-  ['كم عدد لاعبي فريق كرة القدم داخل الملعب؟', ['9', '10', '11', '12'], 2],
-  ['ما أعلى جبل في العالم؟', ['كي 2', 'إفرست', 'كليمنجارو', 'مون بلان'], 1],
-  ['ما عاصمة تركيا؟', ['إسطنبول', 'أنقرة', 'إزمير', 'بورصة'], 1],
-  ['أي حيوان يُلقّب بسفينة الصحراء؟', ['الحصان', 'الحمار', 'الجمل', 'الغزال'], 2],
-  ['كم عدد حروف اللغة العربية؟', ['26', '28', '30', '32'], 1],
-  ['من رسم لوحة الموناليزا؟', ['بيكاسو', 'فان غوخ', 'دا فينشي', 'مايكل أنجلو'], 2],
-  ['ما أقرب نجم إلى الأرض؟', ['الشعرى', 'الشمس', 'القطب', 'سيريوس'], 1],
-];
+// بنك الأسئلة: من ArabicMMLU (CC BY-NC-SA 4.0) بعد مراجعة وترتيب على 6 مستويات. ما يستهلك حصة الذكاء أبداً
+// كل سؤال: [المستوى, السؤال, الخيارات, رقم الصحيح]
+const BANK = JSON.parse(fs.readFileSync(new URL('./quiz-bank.json', import.meta.url), 'utf8')).questions;
 
-// ----- أسئلة جديدة من الذكاء الاصطناعي المربوط بكوكي (والقائمة فوق احتياط لو فشل) -----
-const TOPICS = ['جغرافيا', 'علوم', 'حيوانات', 'رياضيات', 'تاريخ قديم', 'فضاء', 'رياضة', 'أكل وطبخ', 'تقنية وألعاب فيديو', 'لغة عربية', 'جسم الإنسان', 'اختراعات', 'أعلام ودول', 'طبيعة ونباتات', 'أنمي وكرتون', 'فيزياء', 'كيمياء', 'عواصم', 'بحار ومحيطات', 'معالم مشهورة'];
 // الصعوبة تزيد مع كل جواب صح
 const LEVELS = [
   ['سهل جداً', 'سؤال سهل جداً يعرفه طفل'],
@@ -246,8 +215,8 @@ const LEVELS = [
 ];
 const MAX_LEVEL = LEVELS.length;
 
-// آخر الأسئلة اللي طلعت تنحفظ في ملف: السؤال ما يرجع إلا بعد ما يطلع SEEN_MAX سؤال غيره (يتكرر بس قليل)
-const SEEN_MAX = 150;
+// الأسئلة اللي طلعت تنحفظ في ملف: ما يتكرر السؤال إلا بعد ما تخلص أسئلة مستواه
+const SEEN_MAX = BANK.length;
 const SEEN_FILE = path.join(process.env.DATA_DIR || './data', 'quiz-seen.json');
 const norm = (q) => String(q).replace(/[\s؟?!.،,:"'«»()-]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 let seenList = [];
@@ -255,8 +224,9 @@ try { seenList = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')).slice(-SEEN_MAX)
 const seen = new Set(seenList.map(norm));
 let saveTimer = null;
 function remember(q) {
-  if (seen.has(norm(q))) return;
-  seen.add(norm(q));
+  const n = norm(q);
+  if (seen.has(n)) seenList = seenList.filter((x) => norm(x) !== n); // نخليه الأحدث
+  seen.add(n);
   seenList.push(q);
   while (seenList.length > SEEN_MAX) seen.delete(norm(seenList.shift()));
   clearTimeout(saveTimer);
@@ -272,91 +242,18 @@ const shuffleQ = ([q, opts, ans]) => {
   return [q, order.map((k) => opts[k]), order.indexOf(ans)];
 };
 
-// كل طلب للذكاء يجيب 10 أسئلة وتنحفظ في مخزون لكل مستوى (سؤال لكل طلب كان يخلّص حصة كوكي)
-const BATCH = 10;
-const AI_REST_MS = 30 * 60_000; // لو فشل الذكاء نرتاح نص ساعة ونلعب من القائمة
-const STOCK_FILE = path.join(process.env.DATA_DIR || './data', 'quiz-stock.json');
-let stock = {}; // level -> [[q, opts, ans]]
-try { stock = JSON.parse(fs.readFileSync(STOCK_FILE, 'utf8')) ?? {}; } catch {}
-const refills = new Map(); // level -> طلب شغّال الحين
-let aiRestUntil = 0;
-function saveStock() {
-  try {
-    fs.mkdirSync(path.dirname(STOCK_FILE), { recursive: true });
-    fs.writeFileSync(STOCK_FILE, JSON.stringify(stock));
-  } catch (e) { console.warn('[quiz] تعذر حفظ المخزون:', e?.message ?? e); }
-}
-
-function validQuestion(j) {
-  const q = String(j?.q ?? '').trim();
-  const opts = Array.isArray(j?.options) ? j.options.map((o) => String(o).trim()) : [];
-  const ans = Number(j?.answer);
-  const ok = q && q.length <= 200 && opts.length === 4 && opts.every((o) => o && o.length <= 80)
-    && new Set(opts).size === 4 && Number.isInteger(ans) && ans >= 0 && ans <= 3;
-  return ok ? [q, opts, ans] : null;
-}
-
-async function fetchQuestions(level) {
-  const [lname, ldesc] = LEVELS[level - 1];
-  const topics = [...TOPICS].sort(() => Math.random() - 0.5).slice(0, BATCH);
-  const system = 'أنت تكتب أسئلة مسابقات ثقافة عامة بالعربية البسيطة لسيرفر ديسكورد. السؤال قصير وواضح، وجوابه معروف ومؤكد ولا خلاف عليه. تجنّب السياسة والدين والأحداث الجارية والأرقام التي تتغير. أجب بـ JSON فقط بدون أي نص آخر.';
-  const prompt = `اكتب ${BATCH} أسئلة جديدة ومختلفة، موزعة على هذه المجالات: ${topics.join('، ')}.
-مستوى الصعوبة لكل الأسئلة: ${lname} (${level} من ${MAX_LEVEL}) — ${ldesc}.
-لكل سؤال 4 خيارات قصيرة (كل خيار أقل من 40 حرف)، واحد فقط صحيح، والخيارات الغلط معقولة.
-لا تكرر ولا تشابه هذه الأسئلة: ${seenList.slice(-60).join(' | ') || 'لا يوجد'}
-الشكل: [{"q": "السؤال", "options": ["أ", "ب", "ج", "د"], "answer": رقم الخيار الصحيح من 0 إلى 3}]`;
-  const txt = String(await generate(system, [{ role: 'user', text: prompt }], false, { spare: false, maxTokens: 4000 }));
-  // نقرأ كل سؤال لحاله: لو انقطع الرد أو انكسر سؤال، الباقي يبقى سليم
-  const have = new Set((stock[level] ?? []).map(([q]) => norm(q)));
-  const list = [];
-  for (const part of txt.match(/\{[^{}]*\}/g) ?? []) {
-    let item = null;
-    try { item = validQuestion(JSON.parse(part)); } catch {}
-    if (!item || seen.has(norm(item[0])) || have.has(norm(item[0]))) continue;
-    have.add(norm(item[0]));
-    list.push(item);
-  }
-  if (!list.length) throw new Error('ما فيه أسئلة صالحة');
-  stock[level] = [...(stock[level] ?? []), ...list];
-  saveStock();
-}
-
-// طلب واحد فقط لكل مستوى في نفس الوقت، ولا نطلب وقت الراحة
-function refill(level) {
-  if (Date.now() < aiRestUntil) return Promise.resolve();
-  if (!refills.has(level)) {
-    refills.set(level, fetchQuestions(level)
-      .catch((e) => {
-        aiRestUntil = Date.now() + AI_REST_MS;
-        console.warn('[quiz] سؤال الذكاء فشل، نستخدم القائمة نص ساعة:', String(e?.message ?? e).slice(0, 120));
-      })
-      .finally(() => refills.delete(level)));
-  }
-  return refills.get(level);
-}
-
-function takeStock(level) {
-  const list = stock[level] ?? [];
-  while (list.length) {
-    const item = list.shift();
-    if (!seen.has(norm(item[0]))) { saveStock(); return item; }
-  }
-  return null;
-}
-
-// يجيب سؤال جديد (من المخزون، وإذا فضى نعبّيه، وبعدها القائمة الاحتياطية)
+// يجيب سؤال من نفس المستوى ما طلع قريب، ولو خلصت أسئلة المستوى يرجع لأقدم سؤال طلع فيه
 export async function nextQuestion(level) {
-  let item = takeStock(level);
+  const list = BANK.filter(([l]) => l === level);
+  const fresh = list.filter(([, q]) => !seen.has(norm(q)));
+  let item = pick(fresh);
   if (!item) {
-    await Promise.race([refill(level), new Promise((r) => setTimeout(r, 12_000))]);
-    item = takeStock(level);
+    const order = new Map(seenList.map((q, k) => [norm(q), k]));
+    item = list.reduce((a, b) => (order.get(norm(b[1])) < order.get(norm(a[1])) ? b : a));
   }
-  if (!item) {
-    const fresh = QUIZ.filter(([q]) => !seen.has(norm(q)));
-    item = pick(fresh.length ? fresh : QUIZ);
-  }
-  remember(item[0]);
-  return shuffleQ(item);
+  const [, q, opts, ans] = item;
+  remember(q);
+  return shuffleQ([q, opts, ans]);
 }
 
 // ===================== الحالات في الذاكرة =====================
