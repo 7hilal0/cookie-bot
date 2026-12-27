@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits as P, StringSelectMenuBuilder, UserSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits as P, StringSelectMenuBuilder, UserSelectMenuBuilder, Routes,
 } from 'discord.js';
 import { isBotAdmin } from './perms.js';
 import { searchGif } from './gif.js';
@@ -36,7 +36,7 @@ const conf = (gid) => {
   return g;
 };
 
-const TITLES = { ban: '🔨 باند', timeout: '⏳ تايم أوت', mute: '🔇 ميوت فويس', kick: '👢 طرد', move: '🚚 نقل' };
+const TITLES = { ban: '🔨 باند', timeout: '⏳ تايم أوت', mute: '🔇 ميوت فويس', kick: '👢 طرد', move: '🚚 نقل', free: '🔓 فك العقوبة' };
 const TTL = 10 * 60_000;
 const pending = new Map(); // id -> { action, actorId, targetId, reason, at }
 const eph = (content, extra = {}) => ({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] }, ...extra });
@@ -51,6 +51,9 @@ const toMinutes = (t) => {
 };
 
 export function parseMod(content) {
+  // «*فك @فلان»: يفك الميوت والتايم مع بعض
+  const f = /^\*\s?فك(?=\s|<|$)([\s\S]*)$/.exec(String(content).trim());
+  if (f) return { action: 'free', targetId: /<@!?(\d+)>/.exec(f[1])?.[1] ?? null, reason: '', minutes: null };
   const m = /^\*\s?(باند|حظر|تايم|تيب|تايماوت|ميوت|فويس|طرد|كيك|نقل)(?:\s+(اوت|أوت|فويس))?(?=\s|<|$)\s*([\s\S]*)$/.exec(String(content).trim());
   if (!m) return null;
   const [, word, sub, rest] = m;
@@ -75,6 +78,7 @@ const STAFF = [P.BanMembers, P.KickMembers, P.ModerateMembers, P.ManageGuild, P.
 function blocked(guild, actor, target, action) {
   const me = guild.members.me;
   if (target.id === actor.id) return 'ما تقدر تستخدمه على نفسك 😄';
+  if (action === 'free') return null; // الفك مسموح على أي أحد غير نفسه
   if (target.id === me.id) return 'تبيني أعاقب نفسي؟ 😒';
   if (target.id === guild.ownerId) return 'هذا مالك السيرفر، ما ينلمس 👑';
   if (actor.id !== guild.ownerId && canModerate(guild, target, target.user))
@@ -109,6 +113,7 @@ const ADMIN_HELP = [
   '`*طرد @فلان السبب` 👢',
   '`*تايم @فلان 10` أو `*تيب اوت` ⏳ يمنعه يكتب ويتكلم 10 دقايق',
   '`*ميوت @فلان 10` أو `*تيب فويس` 🔇 يكتم صوته بس 10 دقايق',
+  '`*فك @فلان` 🔓 يفك الميوت والتايم',
   '`*نقل @فلان` 🚚 من روم صوتي لروم',
   '`/حذف` 🗑️ حذف رسائل',
   '`/اشراف رتبة_ادمن` و`/اشراف روم_السجل` ⚙️ (لصاحب Administrator)',
@@ -133,6 +138,10 @@ async function adminList(m) {
 
 // المعاقبين حالياً: { id, name, until } (until = 0 يعني بدون مدة معروفة)
 export async function activeList(guild, action) {
+  if (action === 'free') {
+    const both = [...(await activeList(guild, 'mute')), ...(await activeList(guild, 'timeout'))];
+    return [...new Map(both.map((x) => [x.id, x])).values()];
+  }
   const now = Date.now(), out = new Map();
   if (action === 'timeout') {
     const all = await guild.members.fetch({ time: 8_000 }).catch(() => guild.members.cache);
@@ -157,7 +166,7 @@ const newPending = (p) => {
 
 // أمر بدون منشن: لوحة فيها اختيار الشخص، وتحتها قائمة المعاقبين (ميوت وتايم)
 async function askTarget(m, cmd) {
-  const listed = cmd.action === 'mute' || cmd.action === 'timeout';
+  const listed = ['mute', 'timeout', 'free'].includes(cmd.action);
   const list = listed ? await activeList(m.guild, cmd.action) : [];
   const id = newPending({ ...cmd, targetId: null, actorId: m.author.id });
   const e = new EmbedBuilder().setColor(0xed4245).setTitle(TITLES[cmd.action])
@@ -165,7 +174,7 @@ async function askTarget(m, cmd) {
   const rows = [new ActionRowBuilder().addComponents(new UserSelectMenuBuilder().setCustomId(`md:pick:${id}`).setPlaceholder('👤 اختر الشخص'))];
   if (listed) {
     e.addFields({
-      name: `${cmd.action === 'mute' ? '🔇 اللي عليهم ميوت' : '⏳ اللي عليهم تايم'} (${list.length})`,
+      name: `${{ mute: '🔇 اللي عليهم ميوت', timeout: '⏳ اللي عليهم تايم', free: '🔒 المعاقبين الحين' }[cmd.action]} (${list.length})`,
       value: list.length
         ? list.slice(0, 15).map((x) => `<@${x.id}>${x.until ? ` — ينفك <t:${Math.ceil(x.until / 1000)}:R>` : ''}`).join('\n') + (list.length > 15 ? `\n+${list.length - 15} غيرهم` : '')
         : 'ما فيه أحد الحين ✅',
@@ -200,8 +209,8 @@ export async function handleModStar(m) {
   const no = blocked(m.guild, m.member, target, cmd.action);
   if (no) return note(no);
   const quiet = { parse: [], repliedUser: false };
-  if (cmd.minutes) { // المدة معروفة: ننفذ على طول
-    const text = await apply({ guild: m.guild, user: m.author, channel: m.channel }, { ...cmd, targetId }, { minutes: cmd.minutes })
+  if (cmd.minutes || cmd.action === 'free') { // المدة معروفة أو فك: ننفذ على طول
+    const text = await apply({ guild: m.guild, user: m.author, channel: m.channel }, { ...cmd, targetId }, { minutes: cmd.minutes, off: cmd.action === 'free' })
       .catch((e) => { console.error('[mod]', e?.message ?? e); return FAILED; });
     await m.reply({ content: text, allowedMentions: quiet });
     return true;
@@ -237,20 +246,46 @@ function panelRows(id, p) {
 }
 const panel = (id, p) => eph(panelText(p), { components: panelRows(id, p) });
 
-// نتأكد إن العقوبة وصلت فعلاً قبل ما نقول «تم»
+// حالة الشخص من ديسكورد نفسه، مو من ذاكرة البوت
+async function real(guild, id) {
+  const x = await guild.client.rest.get(Routes.guildMember(guild.id, id));
+  return { mute: Boolean(x.mute), timeout: Date.parse(x.communication_disabled_until ?? '') > Date.now() };
+}
+// نتأكد إن العقوبة وصلت (أو انفكت) فعلاً قبل ما نقول «تم»
 async function took(guild, id, action, on) {
-  for (let n = 0; n < 5; n++) {
-    if (action === 'timeout') {
-      const x = await guild.members.fetch({ user: id, force: true }).catch(() => null);
-      if (!x) return true; // ديسكورد قبل الطلب، بس ما قدرنا نتأكد
-      if (((x.communicationDisabledUntilTimestamp ?? 0) > Date.now()) === on) return true;
-    } else {
-      const v = guild.voiceStates.cache.get(id);
-      if (!v?.channelId || Boolean(v.serverMute) === on) return true;
-    }
+  for (let n = 0; n < 4; n++) {
+    const now = await real(guild, id).catch(() => null);
+    if (!now) return true; // ديسكورد قبل الطلب، بس ما قدرنا نتأكد
+    if (now[action] === on) return true;
     await new Promise((ok) => setTimeout(ok, 600));
   }
   return false;
+}
+
+// يفك الميوت و/أو التايم ويرجع نص النتيجة
+async function release(guild, target, kinds, why) {
+  const g = conf(guild.id), done = [], bad = [];
+  const now = await real(guild, target.id).catch(() => ({ mute: true, timeout: true }));
+  if (kinds.includes('mute') && (now.mute || g.mutes[target.id])) {
+    if (!target.voice.channelId) {
+      g.mutes[target.id] = 1; save(); // ديسكورد ما يسمح نفكه وهو برا: ينفك أول ما يدخل روم
+      done.push('🔊 ميوته ينفك أول ما يدخل روم صوتي');
+    } else {
+      await target.voice.setMute(false, why);
+      if (await took(guild, target.id, 'mute', false)) {
+        delete g.mutes[target.id]; save();
+        done.push(target.voice.selfMute ? '🔊 انفك الميوت، بس مايكه مقفول من عنده: لازم يفتحه بنفسه 🎙️' : '🔊 انفك الميوت، يقدر يتكلم');
+      } else bad.push('الميوت');
+    }
+  }
+  if (kinds.includes('timeout') && now.timeout) {
+    await target.timeout(null, why);
+    if (await took(guild, target.id, 'timeout', false)) done.push('💬 انفك التايم، يقدر يكتب ويتكلم');
+    else bad.push('التايم');
+  }
+  if (bad.length) return { ok: false, text: `⚠️ ما انفك ${bad.join(' و')} عن <@${target.id}>. جرب مرة ثانية` };
+  if (!done.length) return { ok: false, text: `<@${target.id}> ما عليه ${kinds.length > 1 ? 'ميوت ولا تايم' : kinds[0] === 'mute' ? 'ميوت' : 'تايم'} الحين ✅` };
+  return { ok: true, text: `تم ✅ <@${target.id}>\n${done.join('\n')}` };
 }
 
 const NOT_APPLIED = '⚠️ أرسلت الطلب بس العقوبة ما ثبتت عليه. جرب مرة ثانية';
@@ -265,25 +300,25 @@ async function apply(i, p, { minutes, off, roomId }) {
   if (no) return no;
   const why = `${actor.user.username}: ${p.reason || 'بدون سبب'}`.slice(0, 500);
   let title = TITLES[p.action], detail;
+  if (off) {
+    const res = await release(i.guild, target, p.action === 'free' ? ['mute', 'timeout'] : [p.action], why);
+    console.log('[mod] release', p.action, res.ok ? 'ok' : 'no', 'selfMute:', Boolean(target.voice.selfMute));
+    if (res.ok) await logAction(i.guild, { actorId: actor.id, title: TITLES.free, targetId: target.id, reason: p.reason });
+    return res.text;
+  }
   if (p.action === 'ban') await target.ban({ reason: why });
   else if (p.action === 'kick') await target.kick(why);
   else if (p.action === 'timeout') {
-    await target.timeout(off ? null : minutes * 60_000, why);
-    if (!(await took(i.guild, target.id, 'timeout', !off))) { console.warn('[mod] timeout did not apply'); return NOT_APPLIED; }
-    detail = off ? 'انفك' : `${minutes} دقيقة`;
+    await target.timeout(minutes * 60_000, why);
+    if (!(await took(i.guild, target.id, 'timeout', true))) { console.warn('[mod] timeout did not apply'); return NOT_APPLIED; }
+    detail = `${minutes} دقيقة`;
   } else if (p.action === 'mute') {
-    const g = conf(i.guild.id);
-    if (!target.voice.channelId) {
-      if (!off || !g.mutes[target.id]) return 'لازم يكون في روم صوتي 🎧';
-      g.mutes[target.id] = 1; save(); // ينفك أول ما يدخل روم
-    } else {
-      await target.voice.setMute(!off, why);
-      if (!(await took(i.guild, target.id, 'mute', !off))) { console.warn('[mod] mute did not apply'); return NOT_APPLIED; }
-      if (off) delete g.mutes[target.id];
-      else g.mutes[target.id] = Date.now() + minutes * 60_000;
-      save();
-    }
-    detail = off ? 'انفك' : `${minutes} دقيقة`;
+    if (!target.voice.channelId) return 'لازم يكون في روم صوتي 🎧';
+    await target.voice.setMute(true, why);
+    conf(i.guild.id).mutes[target.id] = Date.now() + minutes * 60_000;
+    save();
+    if (!(await took(i.guild, target.id, 'mute', true))) { console.warn('[mod] mute did not apply'); return NOT_APPLIED; }
+    detail = `${minutes} دقيقة`;
   } else {
     if (!target.voice.channelId) return 'لازم يكون في روم صوتي 🎧';
     const room = await i.guild.channels.fetch(roomId);
@@ -291,9 +326,9 @@ async function apply(i, p, { minutes, off, roomId }) {
     await target.voice.setChannel(room, why);
     detail = `إلى <#${roomId}>`;
   }
-  console.log('[mod]', p.action, off ? 'off' : 'on', minutes ?? '', 'ok');
+  console.log('[mod]', p.action, minutes ?? '', 'ok');
   await logAction(i.guild, { actorId: actor.id, title, targetId: target.id, reason: p.reason, detail });
-  if (!off) await announce(i.channel, p.action, target.id).catch((e) => console.warn('[mod-gif]', e?.message ?? e));
+  await announce(i.channel, p.action, target.id).catch((e) => console.warn('[mod-gif]', e?.message ?? e));
   return `تم ✅ ${title} <@${target.id}>${detail ? ` — ${detail}` : ''}`;
 }
 
@@ -349,6 +384,11 @@ export async function handleModInteraction(i) {
       const no = blocked(i.guild, i.member, target, p.action);
       if (no) { await i.reply(eph(no)); return true; }
       const next = { ...p, targetId: target.id };
+      if (p.action === 'free') {
+        await i.deferReply();
+        await i.editReply({ content: await apply(i, next, { off: true }), allowedMentions: { parse: [] } });
+        return true;
+      }
       const nid = newPending(next);
       if (p.action === 'ban' && !p.reason) { // الباند لازم له سبب
         await i.showModal(new ModalBuilder().setCustomId(`md:reason:${nid}`).setTitle('سبب الباند').addComponents(
@@ -401,9 +441,26 @@ export async function sweepMutes(client, now = Date.now()) {
       if (until > now) continue;
       const vs = guild.voiceStates.cache.get(uid);
       if (!vs?.channelId) continue;
-      try { await vs.setMute(false, 'خلصت مدة الميوت'); delete g.mutes[uid]; save(); }
+      try {
+        await vs.setMute(false, 'خلصت مدة الميوت');
+        const ok = await took(guild, uid, 'mute', false);
+        console.log('[mod] auto unmute', ok ? 'ok' : 'retry');
+        if (ok && !(g.mutes[uid] > now)) { delete g.mutes[uid]; save(); }
+      }
       catch (e) { console.warn('[mod] unmute', e?.message ?? e); }
     }
   }
 }
-export const startMod = (client) => setInterval(() => sweepMutes(client).catch(() => {}), 15_000).unref();
+export function startMod(client) {
+  for (const g of client.guilds.cache.values()) {
+    const stuck = [...g.voiceStates.cache.values()].filter((v) => v.serverMute);
+    console.log('[mod] muted now:', stuck.length, '| known:', stuck.filter((v) => conf(g.id).mutes[v.id]).length, '| waiting:', Object.keys(conf(g.id).mutes).length);
+  }
+  let busy = false;
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    await sweepMutes(client).catch((e) => console.warn('[mod] sweep', e?.message ?? e));
+    busy = false;
+  }, 5_000).unref();
+}
