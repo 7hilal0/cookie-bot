@@ -45,6 +45,11 @@ export const canModerate = (guild, member, user) =>
   isBotAdmin({ guild, user, member, memberPermissions: member?.permissions }) ||
   conf(guild.id).roles.some((id) => member?.roles?.cache?.has(id));
 
+const toMinutes = (t) => {
+  const n = Number(String(t).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim());
+  return Number.isInteger(n) && n >= 1 && n <= 40320 ? n : null;
+};
+
 export function parseMod(content) {
   const m = /^\*\s?(باند|حظر|تايم|تيب|تايماوت|ميوت|فويس|طرد|كيك|نقل)(?:\s+(اوت|أوت|فويس))?(?=\s|<|$)\s*([\s\S]*)$/.exec(String(content).trim());
   if (!m) return null;
@@ -54,7 +59,14 @@ export function parseMod(content) {
     : word === 'نقل' ? 'move'
     : word === 'ميوت' || word === 'فويس' || sub === 'فويس' ? 'mute' : 'timeout';
   const targetId = /<@!?(\d+)>/.exec(rest)?.[1] ?? null;
-  return { action, targetId, reason: rest.replace(/<@!?\d+>/, '').trim().slice(0, 300) };
+  let reason = rest.replace(/<@!?\d+>/, '').trim().slice(0, 300), minutes = null;
+  // المدة مكتوبة في الأمر: «*ميوت @فلان 10» أو «10 دقايق السبب» (رقم مع كلام بدون «دقيقة» يبقى سبب)
+  if (action === 'timeout' || action === 'mute') {
+    const t = /^([\d٠-٩]{1,5})\s*(?:(?:دقيقة|دقيقه|دقايق|دقائق|د)(?=\s|$)\s*([\s\S]*))?$/.exec(reason);
+    const n = t && toMinutes(t[1]);
+    if (n) { minutes = n; reason = (t[2] ?? '').trim(); }
+  }
+  return { action, targetId, reason, minutes };
 }
 
 // يرجع سبب المنع، أو null لو مسموح
@@ -91,12 +103,13 @@ export async function logAction(guild, { actorId, title, targetId, reason, detai
 const ADMIN_HELP = [
   '`*باند @فلان السبب` 🔨',
   '`*طرد @فلان السبب` 👢',
-  '`*تايم @فلان` أو `*تيب اوت` ⏳ بالدقايق',
-  '`*ميوت @فلان` أو `*تيب فويس` 🔇 بالدقايق',
+  '`*تايم @فلان 10` أو `*تيب اوت` ⏳ يمنعه يكتب ويتكلم 10 دقايق',
+  '`*ميوت @فلان 10` أو `*تيب فويس` 🔇 يكتم صوته بس 10 دقايق',
   '`*نقل @فلان` 🚚 من روم صوتي لروم',
   '`/حذف` 🗑️ حذف رسائل',
   '`/اشراف رتبة_ادمن` و`/اشراف روم_السجل` ⚙️ (لصاحب Administrator)',
   '',
+  'بدون رقم: تطلع لك أزرار، وما يتنفذ شي إلا لما تختار المدة ⚠️',
   'تقدر ترد على رسالة الشخص بدل المنشن.',
   'اكتب `*ميوت` أو `*تايم` لحاله: تطلع لك قائمة المعاقبين الحين وتقدر تفكهم 🔓',
 ].join('\n');
@@ -165,7 +178,7 @@ async function askTarget(m, cmd) {
 
 export async function handleModStar(m) {
   if (!m.guild || m.author.bot) return false;
-  if (/^\*\s?[اأإ]دمن$/.test(m.content.trim())) return adminList(m);
+  if (/^\*\s?[اأإ]دمن(?:\s+[اأإ]حمر)?$/.test(m.content.trim())) return adminList(m);
   const cmd = parseMod(m.content);
   if (!cmd) return false;
   const note = async (content) => {
@@ -182,19 +195,30 @@ export async function handleModStar(m) {
   if (!target) return note('ما لقيت هذا الشخص في السيرفر');
   const no = blocked(m.guild, m.member, target, cmd.action);
   if (no) return note(no);
-  const id = newPending({ ...cmd, targetId, actorId: m.author.id });
-  await m.reply({
-    content: `${TITLES[cmd.action]} <@${targetId}>`,
-    components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`md:open:${id}`).setLabel('لوحة التحكم').setEmoji('🎛️').setStyle(ButtonStyle.Secondary))],
-    allowedMentions: { parse: [], repliedUser: false },
-  });
+  const quiet = { parse: [], repliedUser: false };
+  if (cmd.minutes) { // المدة معروفة: ننفذ على طول
+    const text = await apply({ guild: m.guild, user: m.author, channel: m.channel }, { ...cmd, targetId }, { minutes: cmd.minutes })
+      .catch((e) => { console.error('[mod]', e?.message ?? e); return FAILED; });
+    await m.reply({ content: text, allowedMentions: quiet });
+    return true;
+  }
+  // الأزرار في نفس الرسالة، ومكتوب بوضوح إنه لسا ما تنفذ شي
+  const p = { ...cmd, targetId, actorId: m.author.id };
+  const id = newPending(p);
+  const need = cmd.action === 'timeout' || cmd.action === 'mute' ? 'اختر المدة' : cmd.action === 'move' ? 'اختر الروم' : 'اضغط تأكيد';
+  const msg = await m.reply({ content: `${panelText(p)}\n⚠️ **لسا ما تنفذ شي**، ${need} 👇`, components: panelRows(id, p), allowedMentions: quiet });
+  const live = pending.get(id);
+  if (live) live.msg = msg;
+  setTimeout(() => { if (!live?.done) msg.edit({ content: `${TITLES[cmd.action]} <@${targetId}>\n⌛ انتهت بدون ما يتنفذ شي`, components: [], allowedMentions: quiet }).catch(() => {}); }, TTL).unref?.();
   return true;
 }
 
+const FAILED = 'ما قدرت أنفذ 😕 تأكد من صلاحياتي ورتبتي';
 const btn = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 
-function panel(id, p) {
+const panelText = (p) => `${TITLES[p.action]} <@${p.targetId}>${p.action === 'mute' ? ' (كتم الصوت بس، ولمنع الكتابة استخدم `*تايم`)' : ''}${p.reason ? `\nالسبب: ${p.reason}` : ''}`;
+
+function panelRows(id, p) {
   const rows = [];
   if (p.action === 'timeout' || p.action === 'mute') {
     rows.push(new ActionRowBuilder().addComponents([1, 5, 10, 30, 60].map((n) => btn(`md:min:${id}:${n}`, `${n} د`, ButtonStyle.Primary))));
@@ -205,8 +229,27 @@ function panel(id, p) {
   } else {
     rows.push(new ActionRowBuilder().addComponents(btn(`md:do:${id}`, `تأكيد ${TITLES[p.action]}`, ButtonStyle.Danger)));
   }
-  return eph(`${TITLES[p.action]} <@${p.targetId}>${p.reason ? `\nالسبب: ${p.reason}` : ''}`, { components: rows });
+  return rows;
 }
+const panel = (id, p) => eph(panelText(p), { components: panelRows(id, p) });
+
+// نتأكد إن العقوبة وصلت فعلاً قبل ما نقول «تم»
+async function took(guild, id, action, on) {
+  for (let n = 0; n < 5; n++) {
+    if (action === 'timeout') {
+      const x = await guild.members.fetch({ user: id, force: true }).catch(() => null);
+      if (!x) return true; // ديسكورد قبل الطلب، بس ما قدرنا نتأكد
+      if (((x.communicationDisabledUntilTimestamp ?? 0) > Date.now()) === on) return true;
+    } else {
+      const v = guild.voiceStates.cache.get(id);
+      if (!v?.channelId || Boolean(v.serverMute) === on) return true;
+    }
+    await new Promise((ok) => setTimeout(ok, 600));
+  }
+  return false;
+}
+
+const NOT_APPLIED = '⚠️ أرسلت الطلب بس العقوبة ما ثبتت عليه. جرب مرة ثانية';
 
 // ينفذ العقوبة ويرجع نص النتيجة
 async function apply(i, p, { minutes, off, roomId }) {
@@ -222,6 +265,7 @@ async function apply(i, p, { minutes, off, roomId }) {
   else if (p.action === 'kick') await target.kick(why);
   else if (p.action === 'timeout') {
     await target.timeout(off ? null : minutes * 60_000, why);
+    if (!(await took(i.guild, target.id, 'timeout', !off))) { console.warn('[mod] timeout did not apply'); return NOT_APPLIED; }
     detail = off ? 'انفك' : `${minutes} دقيقة`;
   } else if (p.action === 'mute') {
     const g = conf(i.guild.id);
@@ -230,6 +274,7 @@ async function apply(i, p, { minutes, off, roomId }) {
       g.mutes[target.id] = 1; save(); // ينفك أول ما يدخل روم
     } else {
       await target.voice.setMute(!off, why);
+      if (!(await took(i.guild, target.id, 'mute', !off))) { console.warn('[mod] mute did not apply'); return NOT_APPLIED; }
       if (off) delete g.mutes[target.id];
       else g.mutes[target.id] = Date.now() + minutes * 60_000;
       save();
@@ -242,6 +287,7 @@ async function apply(i, p, { minutes, off, roomId }) {
     await target.voice.setChannel(room, why);
     detail = `إلى <#${roomId}>`;
   }
+  console.log('[mod]', p.action, off ? 'off' : 'on', minutes ?? '', 'ok');
   await logAction(i.guild, { actorId: actor.id, title, targetId: target.id, reason: p.reason, detail });
   if (!off) await announce(i.channel, p.action, target.id).catch((e) => console.warn('[mod-gif]', e?.message ?? e));
   return `تم ✅ ${title} <@${target.id}>${detail ? ` — ${detail}` : ''}`;
@@ -326,15 +372,16 @@ export async function handleModInteraction(i) {
     let minutes;
     if (kind === 'min') minutes = Number(arg);
     if (kind === 'modal') {
-      const t = i.fields.getTextInputValue('min').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
-      minutes = Number(t);
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 40320) { await i.reply(eph('اكتب رقم من 1 إلى 40320')); return true; }
+      minutes = toMinutes(i.fields.getTextInputValue('min'));
+      if (!minutes) { await i.reply(eph('اكتب رقم من 1 إلى 40320')); return true; }
     }
     await i.deferReply({ flags: MessageFlags.Ephemeral });
-    await i.editReply({ content: await apply(i, p, { minutes, off: kind === 'off', roomId: i.values?.[0] }), allowedMentions: { parse: [] } });
+    const text = await apply(i, p, { minutes, off: kind === 'off', roomId: i.values?.[0] });
+    await i.editReply({ content: text, allowedMentions: { parse: [] } });
+    if (p.msg && text.startsWith('تم ✅')) { p.done = true; await p.msg.edit({ content: text, components: [], allowedMentions: { parse: [] } }).catch(() => {}); }
   } catch (e) {
     console.error('[mod]', e?.message ?? e);
-    const msg = 'ما قدرت أنفذ 😕 تأكد من صلاحياتي ورتبتي';
+    const msg = FAILED;
     if (i.deferred) await i.editReply(msg).catch(() => {});
     else await i.reply(eph(msg)).catch(() => {});
   }
