@@ -100,7 +100,7 @@ client.once(Events.ClientReady, async (c) => {
 });
 
 client.on(Events.InteractionCreate, async (i) => {
-  if (await handleHelp(i)) return;
+  if (await handleHelp(i, isDad(i.user))) return;
   if (await handleWelcomeInteraction(i)) return;
   if (await handleRulesInteraction(i)) return;
   if (await handleModeration(i)) return;
