@@ -133,6 +133,48 @@ async function askGroq(system, msgs, json) {
   throw last;
 }
 
+// احتياطي: OpenRouter. يشتغل فقط مع OPENROUTER_API_KEY، والافتراضي النماذج المجانية فقط
+async function askOpenRouter(system, msgs, json) {
+  let last;
+  for (const model of (process.env.OPENROUTER_MODEL || 'openrouter/free').split(',')) {
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` },
+        body: JSON.stringify({
+          model: model.trim(),
+          messages: [{ role: 'system', content: system }, ...msgs.map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }))],
+          max_tokens: 2000, // نماذج التفكير تستهلك جزءاً منها قبل الرد
+          ...(json ? { response_format: { type: 'json_object' } } : {}),
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const body = await res.text();
+      if (!res.ok) throw httpError(res, body);
+      const text = JSON.parse(body).choices?.[0]?.message?.content;
+      if (text) return text;
+      throw new Error('رد فاضي');
+    } catch (e) {
+      last = e;
+      console.warn(`[ai] openrouter ${model}: ${e.status ?? e.message}`);
+    }
+  }
+  throw last;
+}
+
+// يجرب الاحتياطيات اللي لها مفتاح بالترتيب
+const spares = () => [
+  process.env.OPENROUTER_API_KEY && askOpenRouter,
+  process.env.GROQ_API_KEY && askGroq,
+].filter(Boolean);
+async function askSpare(system, msgs, json) {
+  let last;
+  for (const ask of spares()) {
+    try { return await ask(system, msgs, json); } catch (e) { last = e; }
+  }
+  throw last;
+}
+
 // طلب واحد للنموذج بتعليمات ورسائل مخصصة
 // json: false نص عادي، true رد JSON، 'mom' رد JSON مع حقول ماما
 // يعيد المحاولة عند ضغط/تعطل مؤقت من الخدمة (503 وأخواتها)
@@ -145,10 +187,10 @@ export async function generate(system, msgs, json = false) {
       return PROVIDER === 'claude' ? await askClaude(system, msgs) : await askGemini(system, msgs, json, model);
     } catch (e) {
       const retryable = [429, 500, 502, 503, 504].includes(e?.status);
-      const spare = retryable && PROVIDER !== 'claude' && process.env.GROQ_API_KEY;
+      const spare = retryable && PROVIDER !== 'claude' && spares().length > 0;
       // 429 = الحصة خلصت: ما ننتظر، نروح للاحتياطي فوراً
       if (spare && (e.status === 429 || attempt >= delays.length)) {
-        return askGroq(system, msgs, json).catch(() => { throw e; });
+        return askSpare(system, msgs, json).catch(() => { throw e; });
       }
       if (!retryable || attempt >= delays.length) throw e;
       console.warn(`[ai] ${e.status}، إعادة المحاولة ${attempt + 1}...`);
