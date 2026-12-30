@@ -12,15 +12,22 @@ export function levelInfo(total) {
   return { level, into, need: xpNeeded(level) };
 }
 
-// يضيف XP على سجل العضو. يرجع null لو ما انحسبت، وإلا { level, up, reward }
-export function gainXp(u, now = Date.now(), rand = Math.random) {
-  if (now - (u.xpAt ?? 0) < XP_GAP) return null;
-  const before = levelInfo(u.xp).level;
-  u.xp = (u.xp ?? 0) + 15 + Math.floor(rand() * 11); // من 15 إلى 25
-  u.xpAt = now;
-  const level = levelInfo(u.xp).level;
-  let reward = 0;
-  for (let l = before + 1; l <= level; l++) reward += LEVEL_CS;
+// لفلين منفصلين لكل عضو: الشات (xp) والفويس (voiceXp)
+function addXp(u, key, amount) {
+  const before = levelInfo(u[key]).level;
+  u[key] = (u[key] ?? 0) + amount;
+  const level = levelInfo(u[key]).level;
+  const reward = (level - before) * LEVEL_CS;
   u.coins += reward;
   return { level, up: level > before, reward };
 }
+
+// XP الشات. يرجع null لو ما انحسبت، وإلا { level, up, reward }
+export function gainXp(u, now = Date.now(), rand = Math.random) {
+  if (now - (u.xpAt ?? 0) < XP_GAP) return null;
+  u.xpAt = now;
+  return addXp(u, 'xp', 15 + Math.floor(rand() * 11)); // من 15 إلى 25
+}
+
+// XP الفويس: تُستدعى مرة كل دقيقة لكل عضو جالس في الروم
+export const gainVoiceXp = (u, rand = Math.random) => addXp(u, 'voiceXp', 5 + Math.floor(rand() * 6)); // من 5 إلى 10

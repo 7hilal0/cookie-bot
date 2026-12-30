@@ -1,4 +1,4 @@
-import { PermissionFlagsBits } from 'discord.js';
+import { ChannelType, PermissionFlagsBits } from 'discord.js';
 
 // رتبة الإدارة: الرتبة التي اسمها "الإدارة العليا" (تُعرف بالاسم تلقائياً)
 // يوحّد الهمزات والتاء المربوطة للمقارنة
@@ -21,3 +21,8 @@ export function isBotAdmin(i) {
   const rs = i.member?.roles;
   return Array.isArray(rs) ? rs.includes(role.id) : Boolean(rs?.cache?.has(role.id));
 }
+
+// روم صوتي عام: أي عضو (@everyone) يشوفه ويقدر يدخله، ومو روم الـAFK
+export const isPublicVoice = (ch) =>
+  ch.type === ChannelType.GuildVoice && ch.id !== ch.guild.afkChannelId &&
+  Boolean(ch.permissionsFor(ch.guild.roles.everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect]));

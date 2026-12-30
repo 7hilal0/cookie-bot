@@ -52,6 +52,10 @@ export const commands = [
         .addBooleanOption((o) => o.setName('الغاء').setDescription('رجّع الرسائل لنفس روم العضو').setRequired(false))
     )
     .addSubcommand((c) =>
+      c.setName('دعوات_الفويس').setDescription('دعوة الغايبين عن الفويس في الخاص لما يكون فيه ناس بروم عام')
+        .addBooleanOption((o) => o.setName('تشغيل').setDescription('نعم = شغّلها، لا = وقّفها (بدون اختيار: اعرض الحالة)').setRequired(false))
+    )
+    .addSubcommand((c) =>
       c.setName('اضافة_منتج').setDescription('أضف منتجاً للمتجر')
         .addStringOption((o) => o.setName('الاسم').setDescription('اسم المنتج').setRequired(true).setMaxLength(60))
         .addIntegerOption((o) => o.setName('السعر').setDescription('السعر بالكوكز').setRequired(true).setMinValue(1))

@@ -15,6 +15,7 @@ import { handleRulesInteraction, resumeRules } from './rules.js';
 import { handleModeration } from './moderation.js';
 import { handleModStar, handleModInteraction, startMod } from './mod.js';
 import { handleMusicStar, handleMusicInteraction } from './music.js';
+import { startVoiceWatch, handleVoiceInvite } from './voicewatch.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
@@ -86,6 +87,7 @@ client.once(Events.ClientReady, async (c) => {
   console.log(`البوت شغال: ${c.user.tag} 🚀`);
   startBatchWelcome(c); // ترحيب جماعي كل 30 دقيقة
   startMod(c); // فك الميوت لما تخلص مدته
+  startVoiceWatch(c); // لفل الفويس ودعوات الغايبين
   resumeRules(c); // تبديل GIF القوانين (لو كان شغال قبل إعادة التشغيل)
   try {
     // تسجيل أوامر / تلقائياً عند كل تشغيل
@@ -101,6 +103,7 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.InteractionCreate, async (i) => {
   if (await handleHelp(i, isDad(i.user))) return;
+  if (await handleVoiceInvite(i)) return;
   if (await handleWelcomeInteraction(i)) return;
   if (await handleRulesInteraction(i)) return;
   if (await handleModeration(i)) return;

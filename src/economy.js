@@ -4,11 +4,11 @@ import crypto from 'node:crypto';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
-import { isBotAdmin } from './perms.js';
+import { isBotAdmin, isPublicVoice } from './perms.js';
 import { csEmoji } from './cs-emoji.js';
 import { renderTop, renderBalance } from './toppic.js';
 import { shopUrl } from './arcade-auth.js';
-import { gainXp, levelInfo } from './levels.js';
+import { gainXp, gainVoiceXp, levelInfo } from './levels.js';
 
 // ===== نظام الفلوس (كوكز / Cs) =====
 export const CUR_NAME = 'كوكز';
@@ -67,17 +67,43 @@ export async function handleXp(m) {
   if (!r) return;
   save();
   if (!r.up) return;
-  // روم الإعلانات اللي حددته الإدارة، وإلا نفس روم الرسالة
-  const id = G(m.guild.id).levelChannel;
-  const room = id ? (m.guild.channels.cache.get(id) ?? (await m.guild.channels.fetch(id).catch(() => null))) : null;
+  await announceLevel(m.guild, m.author.id, r, 'chat', m.channel, (msg) => m.reply(msg));
+}
+
+// رسالة الترقية: روم الإعلانات اللي حددته الإدارة، وإلا المكان اللي ترقّى فيه
+const LEVEL_WHY = {
+  chat: { icon: '💬', name: 'لفل الشات', why: 'بسبب سوالفك في الشات' },
+  voice: { icon: '🎙️', name: 'لفل الفويس', why: 'بسبب جلوسك في الفويس' },
+};
+async function announceLevel(guild, uid, r, kind, fallback, sendHere) {
+  const id = G(guild.id).levelChannel;
+  const room = id ? (guild.channels.cache.get(id) ?? (await guild.channels.fetch(id).catch(() => null))) : null;
+  const k = LEVEL_WHY[kind];
   const msg = {
-    content: `🎉 مبروك <@${m.author.id}>! وصلت **لفل ${r.level}** ⭐ وكسبت **${fmt(r.reward)}**`,
-    allowedMentions: { users: [m.author.id], repliedUser: false },
+    content: `${k.icon} مبروك <@${uid}>! ارتفع **${k.name}** ${k.why}، وصلت **لفل ${r.level}** ⭐ وكسبت **${fmt(r.reward)}**`,
+    allowedMentions: { users: [uid], repliedUser: false },
   };
   const sent = room ? await room.send(msg).catch((e) => console.warn('[xp] room:', e?.message)) : null;
-  if (!sent) await m.reply(msg).catch(() => {});
-  await announce(sent ? room : m.channel, await syncTop(m.guild));
+  if (!sent) await sendHere(msg).catch(() => {});
+  await announce(sent ? room : fallback, await syncTop(guild));
 }
+
+// دقيقة فويس في روم واحد: present = كل الموجودين، earning = اللي ينحسب لهم XP
+export async function voiceMinute(channel, present, earning, now = Date.now()) {
+  const g = G(channel.guild.id);
+  for (const uid of present) {
+    const u = U(g, uid);
+    u.voiceAt = now; // آخر مرة كان في الفويس
+    delete u.voiceDmN; // رجع، فنبدأ عدّ الدعوات من جديد
+  }
+  const ups = earning.map((uid) => [uid, gainVoiceXp(U(g, uid))]).filter(([, r]) => r.up);
+  save();
+  for (const [uid, r] of ups) await announceLevel(channel.guild, uid, r, 'voice', channel, (msg) => channel.send(msg));
+}
+
+// سجل السيرفر لدعوات الفويس (voicewatch.js)
+export const guildData = G;
+export const saveEconomy = save;
 
 // ===== مراهنات الشطرنج (ضمان مؤقت) =====
 // الرهان يُسحب من الطرفين لحظة بدء اللعبة ويبقى محفوظاً هنا حتى النهاية.
@@ -355,12 +381,15 @@ async function nameOf(guild, id) {
 }
 
 // توب اللفلات: عرض بس، بدون رتبة تنتقل
-const LEVEL_TOP = { val: (u) => u.xp ?? 0 };
+const LEVEL_TOP = {
+  level: { val: (u) => u.xp ?? 0, title: 'توب لفلات الشات', subtitle: 'أكثر الأعضاء تفاعلاً في الشات' },
+  voice: { val: (u) => u.voiceXp ?? 0, title: 'توب لفلات الفويس', subtitle: 'أكثر الأعضاء جلوساً في الفويس' },
+};
 
 async function topMessage(guild, kind) {
   const g = G(guild.id);
-  const isLevel = kind === 'level';
-  const t = isLevel ? LEVEL_TOP : TOP[kind];
+  const isLevel = kind in LEVEL_TOP;
+  const t = isLevel ? LEVEL_TOP[kind] : TOP[kind];
   const rows = Object.entries(g.users)
     .map(([id, u]) => [id, t.val(u)])
     .filter(([, v]) => v > 0)
@@ -373,8 +402,8 @@ async function topMessage(guild, kind) {
     })
   );
   const png = await renderTop({
-    title: isLevel ? 'توب اللفلات' : kind === 'rich' ? 'توب الأغنياء' : 'توب الأبطال',
-    subtitle: isLevel ? 'أكثر الأعضاء تفاعلاً' : kind === 'rich' ? 'أغنى أعضاء السيرفر' : 'أكثر الأعضاء فوزاً في الألعاب',
+    title: isLevel ? t.title : kind === 'rich' ? 'توب الأغنياء' : 'توب الأبطال',
+    subtitle: isLevel ? t.subtitle : kind === 'rich' ? 'أغنى أعضاء السيرفر' : 'أكثر الأعضاء فوزاً في الألعاب',
     unit: isLevel ? 'XP' : kind === 'rich' ? CUR_SHORT : 'فوز',
     rows: data,
   });
@@ -390,7 +419,8 @@ const topRow = (active) =>
   new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('eco_top:rich').setLabel('الأغنياء').setEmoji('👑').setStyle(active === 'rich' ? ButtonStyle.Primary : ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('eco_top:gamer').setLabel('أبطال الألعاب').setEmoji('🏆').setStyle(active === 'gamer' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('eco_top:level').setLabel('اللفلات').setEmoji('⭐').setStyle(active === 'level' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('eco_top:level').setLabel('لفل الشات').setEmoji('💬').setStyle(active === 'level' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('eco_top:voice').setLabel('لفل الفويس').setEmoji('🎙️').setStyle(active === 'voice' ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
 
 function shopView(guild) {
@@ -510,15 +540,18 @@ export async function handleEconomyInteraction(i) {
         const target = i.options.getUser('الشخص') ?? i.user;
         if (target.bot) return void (await i.reply(eph('البوتات ما لها لفل 🤖')));
         const u = g.users[target.id];
-        const xp = u?.xp ?? 0;
-        const { level, into, need } = levelInfo(xp);
-        const rank = xp ? `#${Object.values(g.users).filter((x) => (x.xp ?? 0) > xp).length + 1}` : '—';
-        const filled = Math.floor((into / need) * 12);
+        const field = (name, key) => {
+          const xp = u?.[key] ?? 0;
+          const { level, into, need } = levelInfo(xp);
+          const rank = xp ? `#${Object.values(g.users).filter((x) => (x[key] ?? 0) > xp).length + 1}` : '—';
+          const filled = Math.floor((into / need) * 12);
+          return { name: `${name}: لفل ${level}`, value: `${'🟦'.repeat(filled)}${'⬛'.repeat(12 - filled)}\n**${into} / ${need}** XP للفل ${level + 1}\n-# الترتيب: ${rank} • المجموع: ${xp} XP` };
+        };
         const e = new EmbedBuilder().setColor(0x0a84ff)
-          .setTitle(`⭐ لفل ${level}`)
-          .setDescription(`<@${target.id}>\n${'🟦'.repeat(filled)}${'⬛'.repeat(12 - filled)}\n**${into} / ${need}** XP للفل ${level + 1}`)
-          .setThumbnail(target.displayAvatarURL({ extension: 'png', size: 256 }))
-          .setFooter({ text: `ترتيبك باللفلات: ${rank} • مجموع XP: ${xp}` });
+          .setTitle('⭐ اللفلات')
+          .setDescription(`<@${target.id}>`)
+          .addFields(field('💬 الشات', 'xp'), field('🎙️ الفويس', 'voiceXp'))
+          .setThumbnail(target.displayAvatarURL({ extension: 'png', size: 256 }));
         return void (await i.reply({ embeds: [e], allowedMentions: { parse: [] } }));
       }
 
@@ -568,7 +601,20 @@ export async function handleEconomyInteraction(i) {
         }
         g.levelChannel = room?.id ?? null;
         save();
-        return void (await i.reply(eph(room ? `تم ✅ رسائل اللفلات بتنزل في <#${room.id}>` : 'تم ✅ رسائل اللفلات بتنزل في نفس الروم اللي يكتب فيه العضو')));
+        return void (await i.reply(eph(room ? `تم ✅ رسائل اللفلات بتنزل في <#${room.id}>` : 'تم ✅ رسائل اللفلات بتنزل في نفس الروم اللي ترقّى فيه العضو (الشات أو شات الروم الصوتي)')));
+      }
+
+      if (cmd === 'دعوات_الفويس') {
+        const on = i.options.getBoolean('تشغيل');
+        if (on !== null) {
+          g.voiceInvitesOff = !on;
+          save();
+        }
+        const rooms = [...i.guild.channels.cache.values()].filter(isPublicVoice).slice(0, 20).map((c) => `<#${c.id}>`);
+        return void (await i.reply(eph(
+          `دعوات الفويس في الخاص: ${g.voiceInvitesOff ? '🔕 موقفة' : '🔔 شغالة'}\n` +
+          (rooms.length ? `الرومات العامة اللي أدعي لها: ${rooms.join(' ')}` : '⚠️ ما لقيت روم صوتي مفتوح لـ @everyone، فما راح أرسل دعوات')
+        )));
       }
 
       if (cmd === 'اضافة_منتج') {
