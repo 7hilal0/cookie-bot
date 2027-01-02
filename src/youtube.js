@@ -41,8 +41,8 @@ export async function checkYoutube(client) {
   const ch = await client.channels.fetch(ROOM_ID);
   for (const v of fresh) {
     await ch.send({
-      content: `🎬 نزل مقطع جديد في القناة! روحوا شوفوه 🍪\nhttps://www.youtube.com/watch?v=${v.id}`,
-      allowedMentions: { parse: [] },
+      content: `@everyone 🎬 نزل مقطع جديد في القناة! روحوا شوفوه 🍪\nhttps://www.youtube.com/watch?v=${v.id}`,
+      allowedMentions: { parse: ['everyone'] },
     });
     st.seen = [v.id, ...st.seen].slice(0, 100);
     save(st); // بعد كل إرسال، عشان ما يتكرر لو صار خطأ
