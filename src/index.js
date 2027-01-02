@@ -16,6 +16,7 @@ import { handleModeration } from './moderation.js';
 import { handleModStar, handleModInteraction, startMod } from './mod.js';
 import { handleMusicStar, handleMusicInteraction } from './music.js';
 import { startVoiceWatch, handleVoiceInvite } from './voicewatch.js';
+import { startYoutube } from './youtube.js';
 import { handleGeneralChat } from './lurk.js';
 import { replyContext } from './replyctx.js';
 import { handleShortcut } from './shortcuts.js';
@@ -89,6 +90,7 @@ client.once(Events.ClientReady, async (c) => {
   startMod(c); // فك الميوت لما تخلص مدته
   startVoiceWatch(c); // لفل الفويس ودعوات الغايبين
   resumeRules(c); // تبديل GIF القوانين (لو كان شغال قبل إعادة التشغيل)
+  startYoutube(c); // تنبيه المقاطع الجديدة
   try {
     // تسجيل أوامر / تلقائياً عند كل تشغيل
     await c.application.commands.set(commands);
